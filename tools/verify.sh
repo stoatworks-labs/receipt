@@ -44,11 +44,25 @@
 #                               and 30 fps alike, and tears at the length
 #                   --resize    an output resize mid-print keeps every row
 #                   --alpha     opaque paper, transparent off it, Mix fades
-#                               both; a clear clip prints blank
+#                               both; a clear clip prints blank; a keyed
+#                               (premultiplied) clip prints its tone over paper
+#                   --instant   three draws of an instant are one: the same
+#                               paper, the same picture, one read-back
+#                   --clock     a host in milliseconds, its unit voted on:
+#                               Printing keeps its schedule across the switch
+#                               from the wall clock
+#                   --glstate   the host's GL state comes back as it was, and
+#                               none of it reaches the passes
 #                   --negative  every model check FAILS on a perturbed
 #                               printer
 #                 and again on Apple's SOFTWARE renderer (CI's), which is not
-#                 bit-repeatable.
+#                 bit-repeatable, and once more at 320x180 under Resolume's
+#                 clock (--host-ms) with every frame drawn three times.
+#   construct     the first constructor in a process takes microseconds and
+#                 makes no folder, and the log still works (a quote in its path).
+#   repeat        --pipe under Resolume's clock: every frame drawn three times
+#                 is the same as drawn once, and the same as the declared
+#                 clock's, byte for byte.
 #   pipe          the fleet's frame contract, plus what a closed stdout (exit
 #                 1, not SIGPIPE's 141), an unknown cue, a failed render, a
 #                 stepped option, a stepped integer and a ramped slider do.
@@ -160,7 +174,7 @@ else
 	printf '%s\n' "$out" | grep -v '^ok ' | sed 's/^/      /'
 fi
 
-CHECKS="dither history budget slip grid printing resize alpha negative"
+CHECKS="dither history budget slip grid printing resize alpha instant clock glstate negative"
 for size in 320x180 1280x720; do
 	step "physics at $size"
 	for check in $CHECKS; do
@@ -186,6 +200,76 @@ for check in $CHECKS; do
 		printf '%s\n' "$out" | sed 's/^/      /'
 	fi
 done
+
+# The physics list once more as Resolume drives it: its clock (milliseconds,
+# an hour in, the unit voted on, not declared) and every frame drawn three
+# times at the same time, for its preview, its output and its thumbnails.
+step "physics at 320x180 under Resolume's clock, every frame drawn three times"
+for check in $CHECKS; do
+	[ "$check" = negative ] && continue
+	if out=$("$RCTEST" --$check --size 320x180 --host-ms --repeat 3 2>&1); then
+		pass "rctest --$check --host-ms --repeat 3: $( printf '%s\n' "$out" | grep -v '^$' | tail -1 )"
+	else
+		fail "rctest --$check at 320x180 --host-ms --repeat 3"
+		printf '%s\n' "$out" | sed 's/^/      /'
+	fi
+done
+
+# The first constructor in a process: microseconds, no folder made, and the
+# log still works from InitGL. rctest points the log at a fresh folder with a
+# quote in its name, which the old shell `mkdir -p '...'` could not make.
+step "construct"
+if out=$("$RCTEST" --construct 2>&1); then
+	pass "rctest --construct: $( printf '%s\n' "$out" | grep -E '^ +ok' | head -1 | sed 's/^ *ok *//' )"
+else
+	fail "rctest --construct"
+	printf '%s\n' "$out" | sed 's/^/      /'
+fi
+
+#---------------------------------------------------------------------------
+# Repeat draws through --pipe, under Resolume's clock: 40 frames of a moving
+# bar drawn once, drawn three times an instant, and on the harness's declared
+# clock, in Static and in Printing. All three must be the same bytes: a repeat
+# draw feeds no paper, and the frame the unit is voted on prints one frame's
+# rows like any other.
+#---------------------------------------------------------------------------
+step "repeat"
+W=320; H=180
+raw=$( mktemp ); a=$( mktemp ); b=$( mktemp ); c=$( mktemp )
+python3 - $W $H 40 > "$raw" <<'CARD'
+import sys
+W, H, F = map(int, sys.argv[1:4])
+out = sys.stdout.buffer
+for f in range(F):
+    bar = (8 + 6 * f) % W
+    row = bytearray()
+    for x in range(W):
+        v = 0 if abs(x - bar) < 3 else (40 + (x * 200) // W)
+        row += bytes([v, v, v, 255])
+    for y in range(H):
+        out.write(bytes(row) if (y // 12) % 2 == 0 else bytes(row[::-1]))
+CARD
+for mode in Static Printing; do
+	m=0; [ "$mode" = Printing ] && m=1
+	"$RCTEST" --pipe --size ${W}x${H} --host-ms --set Mode=$m --set Fit=2 < "$raw" > "$a" 2>/dev/null
+	"$RCTEST" --pipe --size ${W}x${H} --host-ms --repeat 3 --set Mode=$m --set Fit=2 < "$raw" > "$b" 2>/dev/null
+	"$RCTEST" --pipe --size ${W}x${H} --set Mode=$m --set Fit=2 < "$raw" > "$c" 2>/dev/null
+	if result=$(python3 - "$a" "$b" "$c" $(( W * H * 4 )) <<'CMP'
+import sys
+a, b, c = (open(p, 'rb').read() for p in sys.argv[1:4]); n = int(sys.argv[4])
+fr = lambda d: [d[i:i + n] for i in range(0, len(d), n)]
+A, B, C = fr(a), fr(b), fr(c)
+thrice = sum(x != y for x, y in zip(A, B)); declared = sum(x != y for x, y in zip(A, C))
+print(f"{len(A)} frames; drawn three times, {thrice} differ; on the declared clock, {declared} differ")
+sys.exit(0 if len(A) == 40 and len(B) == 40 and len(C) == 40 and thrice == 0 and declared == 0 else 1)
+CMP
+); then
+		pass "$mode under Resolume's clock: $result"
+	else
+		fail "$mode under Resolume's clock: $result"
+	fi
+done
+rm -f "$raw" "$a" "$b" "$c"
 
 #---------------------------------------------------------------------------
 # --pipe, in the fleet's frame format. Two and a half frames in must be exactly
@@ -325,7 +409,8 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 		fail "CFBundleIdentifier is '$ident'"
 	fi
 	about=$(sed -n 's/.*versionFallback = "v\([^"]*\)".*/\1/p' source/StoatworksAbout.h)
-	if [ "$version" = "0.1.0" ] && [ "$about" = "$version" ]; then
+	want=$(sed -n 's/^    VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+	if [ -n "$want" ] && [ "$version" = "$want" ] && [ "$about" = "$version" ]; then
 		pass "CFBundleVersion $version, and StoatworksAbout.h says v$about"
 	else
 		fail "CFBundleVersion is '$version' and StoatworksAbout.h says '$about' -- they must both be the project() VERSION"
@@ -359,6 +444,22 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 	else
 		printf '   skipped: oxbow not built at %s\n' "$OXBOW"
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

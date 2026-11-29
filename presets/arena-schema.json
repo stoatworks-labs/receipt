@@ -1,0 +1,133 @@
+{
+  "SW Receipt": {
+    "uid": "RC01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "kept"
+      },
+      {
+        "name": "Width",
+        "type": "kept"
+      },
+      {
+        "name": "Dither",
+        "type": "choice",
+        "options": [
+          "Bayer",
+          "Floyd-Steinberg",
+          "Atkinson"
+        ],
+        "default": "Floyd-Steinberg",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 1.0
+      },
+      {
+        "name": "Density",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Heat Carry",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4000000059604645
+      },
+      {
+        "name": "History Control",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Strobe Blocks",
+        "type": "range",
+        "min": 1.0,
+        "max": 8.0,
+        "default": 2.0
+      },
+      {
+        "name": "Print Speed",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4000000059604645
+      },
+      {
+        "name": "Slip",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.15000000596046448
+      },
+      {
+        "name": "Mode",
+        "type": "choice",
+        "options": [
+          "Static",
+          "Printing"
+        ],
+        "default": "Static",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Tear Length",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4000000059604645
+      },
+      {
+        "name": "Age",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.15000000596046448
+      },
+      {
+        "name": "Paper Tint",
+        "type": "choice",
+        "options": [
+          "White",
+          "Ivory",
+          "Canary",
+          "Pink",
+          "Blue",
+          "Green"
+        ],
+        "default": "White",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Fit",
+        "type": "kept"
+      },
+      {
+        "name": "Mix",
+        "type": "kept"
+      }
+    ]
+  }
+}

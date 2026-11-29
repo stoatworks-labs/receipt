@@ -1,0 +1,102 @@
+{
+  "SW Receipt": {
+    "kind": "effect",
+    "uid": "RC01",
+    "keep": [
+      "Width",
+      "Fit",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Fresh Till Roll",
+        "params": {
+          "Mode": "Static",
+          "Dither": "Floyd-Steinberg",
+          "Density": 0.5,
+          "Heat Carry": 0.2,
+          "History Control": 0.8,
+          "Strobe Blocks": 4,
+          "Slip": 0.0,
+          "Age": 0.0,
+          "Paper Tint": "White"
+        }
+      },
+      {
+        "name": "Flat Battery",
+        "params": {
+          "Mode": "Static",
+          "Dither": "Floyd-Steinberg",
+          "Density": 0.3,
+          "Heat Carry": 0.7,
+          "History Control": 0.1,
+          "Strobe Blocks": 1,
+          "Slip": 0.4,
+          "Age": 0.1,
+          "Paper Tint": "White"
+        }
+      },
+      {
+        "name": "Wallet Receipt",
+        "params": {
+          "Mode": "Static",
+          "Dither": "Atkinson",
+          "Density": 0.45,
+          "Heat Carry": 0.4,
+          "History Control": 0.5,
+          "Strobe Blocks": 2,
+          "Slip": 0.15,
+          "Age": 0.85,
+          "Paper Tint": "Ivory"
+        }
+      },
+      {
+        "name": "Live Slit-Scan",
+        "params": {
+          "Mode": "Printing",
+          "Dither": "Floyd-Steinberg",
+          "Density": 0.55,
+          "Heat Carry": 0.4,
+          "History Control": 0.5,
+          "Strobe Blocks": 2,
+          "Slip": 0.15,
+          "Age": 0.0,
+          "Paper Tint": "White",
+          "Print Speed": 0.6,
+          "Tear Length": 0.6
+        }
+      },
+      {
+        "name": "Slow Ticket",
+        "params": {
+          "Mode": "Printing",
+          "Dither": "Bayer",
+          "Density": 0.6,
+          "Heat Carry": 0.6,
+          "History Control": 0.3,
+          "Strobe Blocks": 3,
+          "Slip": 0.3,
+          "Age": 0.0,
+          "Paper Tint": "Canary",
+          "Print Speed": 0.15,
+          "Tear Length": 0.2
+        }
+      },
+      {
+        "name": "Pink Ordered Dots",
+        "params": {
+          "Mode": "Static",
+          "Dither": "Bayer",
+          "Density": 0.7,
+          "Heat Carry": 0.1,
+          "History Control": 1.0,
+          "Strobe Blocks": 8,
+          "Slip": 0.0,
+          "Age": 0.0,
+          "Paper Tint": "Pink"
+        }
+      }
+    ]
+  }
+}

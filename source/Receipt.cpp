@@ -1,7 +1,10 @@
 #include "Receipt.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
+#include "GLState.h"
 #include "Model.h"
 #include "Shaders.h"
 
@@ -116,6 +119,18 @@ struct ClientTransfer
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	receiptfx::diag::init();
+	receiptfx::diag::info( message );
+}
+} // namespace
+
 Receipt::Receipt()
 {
 	SetMinInputs( 1 );
@@ -194,12 +209,26 @@ Receipt::Receipt()
 		SetParamGroup( i, "About" );
 
 	FFGLLog::LogToHost( "Created Receipt effect" );
-	diag::init();
+
+	//No diag::init() here: InitGL opens the log. A constructor must take
+	//microseconds (Arena 7.29 deinitialises one instance on another thread
+	//while it constructs the next), and the first one in a process used to
+	//fork a shell to make the log folder. `rctest --construct`.
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Receipt::InitGL( const FFGLViewportStruct* vp )
 {
+	diag::init();//once per process; makes the log folder, with mkdir(2)
+
+	//Compiling and the quad's scopes (a vertex array and an array buffer,
+	//both left at 0) leave state behind.
+	const HostGLState hostState;
+
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -243,21 +272,28 @@ FFResult Receipt::SetTime( double time )
 	return CFFGLPlugin::SetTime( time );
 }
 
-//The unit voting is readout's (by way of filament), unchanged: the ratio of
-//the host's clock delta to a steady clock's names the unit outright, and
-//nothing plausible sits between 1 and 1000.
+//The unit voting is readout's (by way of filament): the ratio of the host's
+//clock delta to a steady clock's names the unit outright, and nothing
+//plausible sits between 1 and 1000. Called once per draw that counts (see
+//repeatDraw): a repeat would move the vote's baseline to a wall reading
+//inside the same instant.
 double Receipt::nowSeconds()
 {
 	constexpr int kClockVotes = 8;
-	const double wallNow      = wallSeconds();
+	const double wallNow      = wallOverride >= 0.0 ? wallOverride : wallSeconds();
 	if( wallStart < 0.0 )
 		wallStart = wallNow;
+
+	//What repeatDraw compares the next draw's host time with.
+	lastDrawHostTime = hostTimeSeen && hostTime >= 0.0 ? hostTime : -1.0;
 
 	if( !hostTimeSeen || hostTime < 0.0 )
 		return wallNow - wallStart;
 
 	const double raw = hostTime;
 
+	bool settledNow = false;
+	double hostStep = 0.0;
 	if( clockScale == 0.0 && lastRawTime >= 0.0 && lastWallTime >= 0.0 )
 	{
 		const double hostDelta = raw - lastRawTime;
@@ -273,7 +309,11 @@ double Receipt::nowSeconds()
 				++millisVotes;
 
 			if( secondsVotes >= kClockVotes || millisVotes >= kClockVotes )
+			{
 				clockScale = millisVotes > secondsVotes ? 0.001 : 1.0;
+				settledNow = true;
+				hostStep   = hostDelta * clockScale;
+			}
 		}
 	}
 	lastRawTime  = raw;
@@ -282,7 +322,47 @@ double Receipt::nowSeconds()
 	//Until the unit is settled, run on the real clock rather than assume one:
 	//wrong in origin but right in rate, where assuming seconds would be a
 	//thousand times fast on Resolume.
-	return clockScale != 0.0 ? raw * clockScale : wallNow - wallStart;
+	if( clockScale == 0.0 )
+		return wallNow - wallStart;
+
+	const double now = raw * clockScale;
+	//The frame the unit is settled on moves from the wall clock to the
+	//host's, and the difference between the two is the host's origin --
+	//anything (Resolume's is hundreds of millions of milliseconds). It used
+	//to be taken as elapsed time: ProcessOpenGL's
+	//clamp made it a quarter-second of rows printed in one frame, a lurch of
+	//the receipt eight frames after the effect was loaded in Printing. The
+	//last frame is restated on the host's clock, a frame back by the host's
+	//own step (which the vote has just measured), so the switch frame
+	//prints one frame's rows like any other.
+	if( settledNow && lastNow >= 0.0 && ( perturb & model::kPerturbEveryDraw ) == 0 )
+		lastNow = now - hostStep;
+	return now;
+}
+
+//Resolume draws each instant more than once -- its preview, its output, its
+//thumbnails -- with SetTime repeating the same time. Printing fed paper by
+//the clock's step, which is 0 on a repeat once the host's clock is in use;
+//but before the unit is settled the clock runs on the wall, which moves
+//between the draws of one instant, so each draw fed paper of its own and
+//the preview and the output showed different rows; every repeat also moved
+//the vote's baseline, and every draw ran the sample pass and its read-back
+//(a stall on everything the GPU had queued, the host's layers included) and,
+//in Static, the whole print. A draw whose host time moved by less than
+//kRepeatSeconds is a repeat and moves nothing -- not the paper, not the
+//clock, not the vote's baseline -- for up to kMaxRepeats in a row; more is a
+//host clock that has stopped, and the draws count again. In raw units until
+//the unit is known: a repeat is exactly 0 in either.
+bool Receipt::repeatDraw()
+{
+	if( !hostTimeSeen || hostTime < 0.0 || lastDrawHostTime < 0.0 || lastNow < 0.0
+	    || ( perturb & model::kPerturbEveryDraw ) != 0 )
+		return false;
+	const double step = ( hostTime - lastDrawHostTime ) * ( clockScale != 0.0 ? clockScale : 1.0 );
+	if( step >= 0.0 && step < model::kRepeatSeconds )
+		return ++repeatRun <= model::kMaxRepeats;
+	repeatRun = 0;
+	return false;
 }
 
 //---------------------------------------------------------------------------
@@ -366,10 +446,11 @@ FFResult Receipt::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	if( picture.Width == 0 || picture.Height == 0 )
 		return FF_FAIL;
 
-	//The host's viewport, before anything of ours changes it:
-	//ScopedFBOBinding restores the framebuffer binding and only that.
-	GLint hostViewport[ 4 ] = { 0, 0, 0, 0 };
-	glGetIntegerv( GL_VIEWPORT, hostViewport );
+	//Everything of the host's comes back as it was on every way out, and the
+	//passes draw with blending, depth, scissor and culling off. Its viewport
+	//(read before anything of ours changes it) is the display's.
+	const HostGLState hostState;
+	const GLint* const hostViewport = hostState.viewport;
 
 	const int srcW = static_cast< int >( picture.Width );
 	const int srcH = static_cast< int >( picture.Height );
@@ -379,10 +460,12 @@ FFResult Receipt::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	//---------------------------------------------------------------------
 	// The clock: the frame's seconds, reduced here in double. Resolume's
 	// clock is hundreds of millions of milliseconds, where a float resolves
-	// tens of milliseconds.
+	// tens of milliseconds. A repeat draw of the instant moves nothing
+	// (repeatDraw): its step is 0 and the clock's state stays where it was.
 	//---------------------------------------------------------------------
-	const double now = nowSeconds();
-	double dt        = 0.0;//the first frame primes the clock and prints nothing
+	const bool repeat = repeatDraw();
+	const double now  = repeat ? lastNow : nowSeconds();
+	double dt         = 0.0;//the first frame primes the clock and prints nothing
 	if( lastNow >= 0.0 )
 		dt = std::clamp( now - lastNow, 0.0, model::kMaxFrameDelta );
 	lastNow = now;
@@ -412,6 +495,24 @@ FFResult Receipt::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	const int tint             = controls::OptionIndex( params[ PT_PAPER_TINT ], model::kTintCount );
 	fit                        = controls::OptionIndex( params[ PT_FIT ], model::kFitCount );
 
+	//A repeat draw with nothing changed that shapes the print shows the paper
+	//it has: no sample pass, no read-back, no print, no upload. Anything that
+	//would print differently -- a control, a size, a test hook -- prints
+	//again, on a step of 0.
+	DrawKey key;
+	for( int i = 0; i < PT_ABOUT_FIRST; ++i )
+		key.params[ i ] = ( i == PT_AGE || i == PT_PAPER_TINT || i == PT_MIX ) ? 0.0f : params[ i ];
+	key.srcW           = srcW;
+	key.srcH           = srcH;
+	key.outW           = outW;
+	key.outH           = outH;
+	key.perturb        = perturb;
+	key.forcedSlip     = forcedSlip;
+	key.forcedSlipRow  = forcedSlipRow;
+	key.forcedSlipKind = forcedSlipKind;
+	key.forcedSlipRows = forcedSlipRows;
+	const bool redraw  = repeat && shownValid && key == shownKey;
+
 	//The head's geometry on the output.
 	const int pitch      = model::Pitch( outW, N );
 	const int x0         = model::StripX0( outW, N, pitch );
@@ -427,172 +528,187 @@ FFResult Receipt::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	//window), a lead margin below the torn edge in Printing.
 	imageOffset = mode == model::kPrinting ? model::kLeadRows : static_cast< int >( floorDiv( static_cast< int64_t >( tearRows ) - imageRows, 2 ) );
 
-	//---------------------------------------------------------------------
-	// Buffers. Every allocation happens here, before anything binds a
-	// texture: FFGLFBO::Initialise sizes its colour texture under a scoped
-	// binding, and every ffglex Scoped* binding CLEARS to 0 on exit.
-	//---------------------------------------------------------------------
-	if( !image.Ensure( N, imageRows, GL_R32F, PassBuffer::Sampling::Nearest ) )
-	{
-		diag::error( "could not allocate the head's image: " + std::to_string( N ) + " x " + std::to_string( imageRows ) );
-		return FF_FAIL;
-	}
-	const size_t n = static_cast< size_t >( N );
-	whiteRow.assign( n, 1.0f );
-	bits.resize( n );
-	extraBits.resize( n );
-	strike.resize( n );
-	imageTones.resize( n * static_cast< size_t >( imageRows ) );
-
-	const bool outputResized = lastOutW != 0 && ( lastOutW != outW || lastOutH != outH );
-	lastOutW = outW;
-	lastOutH = outH;
-
-	if( mode == model::kPrinting )
-	{
-		if( ringTexture == 0 || ringDots != N )
-		{
-			//A new head: new paper. (A change of OUTPUT size is not one: the
-			//paper is held at head resolution and survives it.)
-			if( ringTexture != 0 )
-				glDeleteTextures( 1, &ringTexture );
-			ring.assign( n * model::kPaperRows, 0.0f );
-			ringTexture  = makeFloatTexture( N, model::kPaperRows, ring.data() );
-			ringDots     = N;
-			uploadedTo   = printed;
-			wasPrinting  = false;
-		}
-		if( outputResized && ( perturb & model::kPerturbResizeClears ) )
-		{
-			//Perturb 64: a resize loses the paper (photofinish's bug, as a
-			//negative control).
-			std::fill( ring.begin(), ring.end(), 0.0f );
-			resetPrinting();
-			ClientTransfer transfer;
-			glBindTexture( GL_TEXTURE_2D, ringTexture );
-			glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, N, model::kPaperRows, GL_RED, GL_FLOAT, ring.data() );
-			glBindTexture( GL_TEXTURE_2D, 0 );
-			uploadedTo = printed;
-		}
-	}
-	else if( staticTexture == 0 || staticRows != windowRows || staticDots != N )
-	{
-		if( staticTexture != 0 )
-			glDeleteTextures( 1, &staticTexture );
-		window.assign( n * static_cast< size_t >( windowRows ), 0.0f );
-		staticTexture = makeFloatTexture( N, windowRows, window.data() );
-		staticRows    = windowRows;
-		staticDots    = N;
-	}
-
-	//---------------------------------------------------------------------
-	// 1. sample: the host's picture -> the head's image; read it back.
-	//---------------------------------------------------------------------
-	const auto sampleStart = std::chrono::steady_clock::now();
-	{
-		glBindFramebuffer( GL_FRAMEBUFFER, image.GetGLID() );
-		image.ResizeViewPort();
-		ScopedShaderBinding shader( sampleShader.GetGLID() );
-		glActiveTexture( GL_TEXTURE0 );
-		glBindTexture( GL_TEXTURE_2D, picture.Handle );
-		sampleShader.Set( "InputTexture", 0 );
-		sampleShader.Set( "SrcW", srcW );
-		sampleShader.Set( "SrcH", srcH );
-		sampleShader.Set( "Dots", N );
-		sampleShader.Set( "Unit", unit );
-		sampleShader.Set( "Rotate", rotate ? 1 : 0 );
-		quad.Draw();
-		glBindTexture( GL_TEXTURE_2D, 0 );
-
-		ClientTransfer transfer;
-		glReadPixels( 0, 0, N, imageRows, GL_RED, GL_FLOAT, imageTones.data() );
-	}
-	stats.sampleReadMs = msSince( sampleStart );
-
-	//---------------------------------------------------------------------
-	// 2. the print, on the CPU.
-	//---------------------------------------------------------------------
-	const auto engineStart = std::chrono::steady_clock::now();
-	int receiptTop = 0, receiptBottom = windowRows, rowBase = 0, texRows = windowRows;
-	bool notchBottom = true;
 	int rowsThisFrame = 0;
-	if( mode == model::kPrinting )
+	if( redraw )
 	{
-		if( !wasPrinting )
-			resetPrinting();//a new receipt out of the slot
-		wasPrinting = true;
-
-		pendingRows += rowsPerSecond * dt;
-		const double whole = std::floor( pendingRows );
-		pendingRows -= whole;
-		rowsThisFrame = static_cast< int >( std::min( whole, static_cast< double >( model::kPaperRows / 2 ) ) );
-
-		for( int k = 0; k < rowsThisFrame; ++k )
-		{
-			if( printed - receiptStart >= tearRows )
-				resetPrinting();//torn off at the length: the next receipt starts here
-			printPaperRow( printed, printingFeed, ring.data() + static_cast< size_t >( floorMod( printed, model::kPaperRows ) ) * n );
-			++printed;
-		}
-
-		//The slot is the bottom row; row w shows paper row printed - R_w + w.
-		const int64_t firstShown = printed - windowRows;
-		const int64_t oldestHeld = std::max< int64_t >( { receiptStart, printed - model::kPaperRows, 0 } );
-		//A receipt running off the top of the window keeps its notched end
-		//out of sight: the notch is at most two rows deep.
-		receiptTop    = static_cast< int >( std::max< int64_t >( oldestHeld - firstShown, -8 ) );
-		receiptBottom = windowRows;
-		notchBottom   = false;
-		rowBase       = static_cast< int >( floorMod( firstShown, model::kPaperRows ) );
-		texRows       = model::kPaperRows;
+		stats.sampleReadMs = stats.engineMs = stats.uploadMs = 0.0;
 	}
 	else
 	{
-		wasPrinting = false;
+		//---------------------------------------------------------------------
+		// Buffers. Every allocation happens here, before anything binds a
+		// texture: FFGLFBO::Initialise sizes its colour texture under a scoped
+		// binding, and every ffglex Scoped* binding CLEARS to 0 on exit.
+		//---------------------------------------------------------------------
+		if( !image.Ensure( N, imageRows, GL_R32F, PassBuffer::Sampling::Nearest ) )
+		{
+			diag::error( "could not allocate the head's image: " + std::to_string( N ) + " x " + std::to_string( imageRows ) );
+			return FF_FAIL;
+		}
+		const size_t n = static_cast< size_t >( N );
+		whiteRow.assign( n, 1.0f );
+		bits.resize( n );
+		extraBits.resize( n );
+		strike.resize( n );
+		imageTones.resize( n * static_cast< size_t >( imageRows ) );
 
-		//The receipt, centred on the window, printed afresh from its first
-		//visible row.
-		receiptTop    = static_cast< int >( floorDiv( static_cast< int64_t >( windowRows ) - tearRows, 2 ) );
-		receiptBottom = receiptTop + tearRows;
-		printer.ResetHeat();
-		printer.ResetDither();
-		Feed feed;
-		const int first = std::max( 0, receiptTop );
-		const int last  = std::min( windowRows, receiptBottom );
-		feed.dataRow    = first - receiptTop;
-		for( int w = first; w < last; ++w )
-			printPaperRow( w - receiptTop, feed, window.data() + static_cast< size_t >( w ) * n );
-		rowsThisFrame = std::max( 0, last - first );
-	}
-	stats.engineMs = msSince( engineStart );
+		const bool outputResized = lastOutW != 0 && ( lastOutW != outW || lastOutH != outH );
+		lastOutW = outW;
+		lastOutH = outH;
 
-	//---------------------------------------------------------------------
-	// 3. the printed rows to the GPU.
-	//---------------------------------------------------------------------
-	const auto uploadStart = std::chrono::steady_clock::now();
-	{
-		ClientTransfer transfer;
 		if( mode == model::kPrinting )
 		{
-			glBindTexture( GL_TEXTURE_2D, ringTexture );
-			int64_t from = std::max( uploadedTo, printed - model::kPaperRows );
-			while( from < printed )
+			if( ringTexture == 0 || ringDots != N )
 			{
-				const int row   = static_cast< int >( floorMod( from, model::kPaperRows ) );
-				const int count = static_cast< int >( std::min< int64_t >( printed - from, model::kPaperRows - row ) );
-				glTexSubImage2D( GL_TEXTURE_2D, 0, 0, row, N, count, GL_RED, GL_FLOAT, ring.data() + static_cast< size_t >( row ) * n );
-				from += count;
+				//A new head: new paper. (A change of OUTPUT size is not one: the
+				//paper is held at head resolution and survives it.)
+				if( ringTexture != 0 )
+					glDeleteTextures( 1, &ringTexture );
+				ring.assign( n * model::kPaperRows, 0.0f );
+				ringTexture  = makeFloatTexture( N, model::kPaperRows, ring.data() );
+				ringDots     = N;
+				uploadedTo   = printed;
+				wasPrinting  = false;
 			}
-			uploadedTo = printed;
+			if( outputResized && ( perturb & model::kPerturbResizeClears ) )
+			{
+				//Perturb 64: a resize loses the paper (photofinish's bug, as a
+				//negative control).
+				std::fill( ring.begin(), ring.end(), 0.0f );
+				resetPrinting();
+				ClientTransfer transfer;
+				glBindTexture( GL_TEXTURE_2D, ringTexture );
+				glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, N, model::kPaperRows, GL_RED, GL_FLOAT, ring.data() );
+				glBindTexture( GL_TEXTURE_2D, 0 );
+				uploadedTo = printed;
+			}
+		}
+		else if( staticTexture == 0 || staticRows != windowRows || staticDots != N )
+		{
+			if( staticTexture != 0 )
+				glDeleteTextures( 1, &staticTexture );
+			window.assign( n * static_cast< size_t >( windowRows ), 0.0f );
+			staticTexture = makeFloatTexture( N, windowRows, window.data() );
+			staticRows    = windowRows;
+			staticDots    = N;
+		}
+
+		//---------------------------------------------------------------------
+		// 1. sample: the host's picture -> the head's image; read it back.
+		//---------------------------------------------------------------------
+		const auto sampleStart = std::chrono::steady_clock::now();
+		{
+			glBindFramebuffer( GL_FRAMEBUFFER, image.GetGLID() );
+			image.ResizeViewPort();
+			ScopedShaderBinding shader( sampleShader.GetGLID() );
+			glActiveTexture( GL_TEXTURE0 );
+			glBindTexture( GL_TEXTURE_2D, picture.Handle );
+			sampleShader.Set( "InputTexture", 0 );
+			sampleShader.Set( "SrcW", srcW );
+			sampleShader.Set( "SrcH", srcH );
+			sampleShader.Set( "Dots", N );
+			sampleShader.Set( "Unit", unit );
+			sampleShader.Set( "Rotate", rotate ? 1 : 0 );
+			quad.Draw();
+			glBindTexture( GL_TEXTURE_2D, 0 );
+
+			ClientTransfer transfer;
+			glReadPixels( 0, 0, N, imageRows, GL_RED, GL_FLOAT, imageTones.data() );
+			++stats.readBacks;
+		}
+		stats.sampleReadMs = msSince( sampleStart );
+
+		//---------------------------------------------------------------------
+		// 2. the print, on the CPU.
+		//---------------------------------------------------------------------
+		const auto engineStart = std::chrono::steady_clock::now();
+		//What the display shows, kept for a repeat draw to show again.
+		receiptTop    = 0;
+		receiptBottom = windowRows;
+		rowBase       = 0;
+		texRows       = windowRows;
+		notchBottom   = true;
+		if( mode == model::kPrinting )
+		{
+			if( !wasPrinting )
+				resetPrinting();//a new receipt out of the slot
+			wasPrinting = true;
+
+			pendingRows += rowsPerSecond * dt;
+			const double whole = std::floor( pendingRows );
+			pendingRows -= whole;
+			rowsThisFrame = static_cast< int >( std::min( whole, static_cast< double >( model::kPaperRows / 2 ) ) );
+
+			for( int k = 0; k < rowsThisFrame; ++k )
+			{
+				if( printed - receiptStart >= tearRows )
+					resetPrinting();//torn off at the length: the next receipt starts here
+				printPaperRow( printed, printingFeed, ring.data() + static_cast< size_t >( floorMod( printed, model::kPaperRows ) ) * n );
+				++printed;
+			}
+
+			//The slot is the bottom row; row w shows paper row printed - R_w + w.
+			const int64_t firstShown = printed - windowRows;
+			const int64_t oldestHeld = std::max< int64_t >( { receiptStart, printed - model::kPaperRows, 0 } );
+			//A receipt running off the top of the window keeps its notched end
+			//out of sight: the notch is at most two rows deep.
+			receiptTop    = static_cast< int >( std::max< int64_t >( oldestHeld - firstShown, -8 ) );
+			receiptBottom = windowRows;
+			notchBottom   = false;
+			rowBase       = static_cast< int >( floorMod( firstShown, model::kPaperRows ) );
+			texRows       = model::kPaperRows;
 		}
 		else
 		{
-			glBindTexture( GL_TEXTURE_2D, staticTexture );
-			glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, N, windowRows, GL_RED, GL_FLOAT, window.data() );
+			wasPrinting = false;
+
+			//The receipt, centred on the window, printed afresh from its first
+			//visible row.
+			receiptTop    = static_cast< int >( floorDiv( static_cast< int64_t >( windowRows ) - tearRows, 2 ) );
+			receiptBottom = receiptTop + tearRows;
+			printer.ResetHeat();
+			printer.ResetDither();
+			Feed feed;
+			const int first = std::max( 0, receiptTop );
+			const int last  = std::min( windowRows, receiptBottom );
+			feed.dataRow    = first - receiptTop;
+			for( int w = first; w < last; ++w )
+				printPaperRow( w - receiptTop, feed, window.data() + static_cast< size_t >( w ) * n );
+			rowsThisFrame = std::max( 0, last - first );
 		}
-		glBindTexture( GL_TEXTURE_2D, 0 );
+		stats.engineMs = msSince( engineStart );
+
+		//---------------------------------------------------------------------
+		// 3. the printed rows to the GPU.
+		//---------------------------------------------------------------------
+		const auto uploadStart = std::chrono::steady_clock::now();
+		{
+			ClientTransfer transfer;
+			if( mode == model::kPrinting )
+			{
+				glBindTexture( GL_TEXTURE_2D, ringTexture );
+				int64_t from = std::max( uploadedTo, printed - model::kPaperRows );
+				while( from < printed )
+				{
+					const int row   = static_cast< int >( floorMod( from, model::kPaperRows ) );
+					const int count = static_cast< int >( std::min< int64_t >( printed - from, model::kPaperRows - row ) );
+					glTexSubImage2D( GL_TEXTURE_2D, 0, 0, row, N, count, GL_RED, GL_FLOAT, ring.data() + static_cast< size_t >( row ) * n );
+					from += count;
+				}
+				uploadedTo = printed;
+			}
+			else
+			{
+				glBindTexture( GL_TEXTURE_2D, staticTexture );
+				glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, N, windowRows, GL_RED, GL_FLOAT, window.data() );
+			}
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		stats.uploadMs = msSince( uploadStart );
+
+		shownKey   = key;
+		shownValid = true;
 	}
-	stats.uploadMs = msSince( uploadStart );
 
 	//---------------------------------------------------------------------
 	// 4. display.
@@ -645,6 +761,7 @@ FFResult Receipt::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 		glBindTexture( GL_TEXTURE_2D, 0 );
 	}
 
+	stats.redrawn       = redraw;
 	stats.printed       = printed;
 	stats.receiptStart  = receiptStart;
 	stats.rowsThisFrame = rowsThisFrame;
@@ -659,6 +776,8 @@ FFResult Receipt::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 //---------------------------------------------------------------------------
 FFResult Receipt::DeInitGL()
 {
+	const HostGLState hostState;
+
 	sampleShader.FreeGLResources();
 	displayShader.FreeGLResources();
 	quad.Release();
@@ -669,6 +788,7 @@ FFResult Receipt::DeInitGL()
 		glDeleteTextures( 1, &ringTexture );
 	staticTexture = ringTexture = 0;
 	staticRows = staticDots = ringDots = 0;
+	shownValid = false;//nothing left to show again
 	return FF_SUCCESS;
 }
 

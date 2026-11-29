@@ -41,14 +41,15 @@ out vec4 fragColor;
 
 const vec3 kLuma = vec3( 0.299, 0.587, 0.114 );
 
-//The source's tone at pixel ( x, y from the top ): luma, over paper white by
-//the source's alpha; off the source is paper.
+//The source's tone at pixel ( x, y from the top ): luma, over paper white;
+//off the source is paper. An effect's input is premultiplied, so the clip
+//over paper is rgb + ( 1 - a ) as it stands.
 float toneAt( int x, int yTop )
 {
 	if( x < 0 || yTop < 0 || x >= SrcW || yTop >= SrcH )
 		return 1.0;
 	vec4 s = texelFetch( InputTexture, ivec2( x, SrcH - 1 - yTop ), 0 );
-	return dot( s.rgb, kLuma ) * s.a + ( 1.0 - s.a );
+	return dot( s.rgb, kLuma ) + ( 1.0 - s.a );
 }
 
 void main()

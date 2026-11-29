@@ -29,11 +29,17 @@
     to 8192 rows) and the paper ring (N by 4096 rows, 9.4 MB at 80 mm) are
     R32F, and the failure mode when the driver says no is a black frame with
     nothing to explain it. What goes in the log is the size asked for.
+
+    **Opened from InitGL, never from a constructor.** A constructor must take
+    microseconds: Arena 7.29 deinitialises one instance on another thread
+    while it constructs the next, and the SDK's prototype can be deleted
+    mid-instantiateGL behind a slow one. `rctest --construct` holds it to that.
 */
 namespace receiptfx::diag
 {
 
-/// Open the log file and record the plugin build, once per process.
+/// Make the log folder (mkdir(2), no shell) and record the plugin build,
+/// once per process. InitGL's job; see above.
 void init();
 
 void info( const std::string& message );

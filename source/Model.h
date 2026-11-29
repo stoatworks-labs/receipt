@@ -83,6 +83,7 @@ enum Perturb : int
 	kPerturbFloatPitch    = 1 << 4,///< the display's dot pitch is W / N, not a whole number of pixels
 	kPerturbClockPerFrame = 1 << 5,///< Printing advances a 60th of a second per frame, whatever the clock says
 	kPerturbResizeClears  = 1 << 6,///< a change of output size clears the printed paper
+	kPerturbEveryDraw     = 1 << 7,///< every draw counts (no repeat guard) and the switch onto the host's clock is a jump across the two clocks: v0.1.0's clock
 };
 
 //---------------------------------------------------------------------------
@@ -173,6 +174,15 @@ constexpr int kLeadRows = 24;
 /// Printing: the most elapsed time one frame may print. A host that stalls
 /// for a second must not spit a whole receipt out in one frame.
 constexpr double kMaxFrameDelta = 0.25;
+
+/// Resolume draws each instant two or more times (its preview, its output,
+/// its thumbnails) with SetTime repeating the same time. A draw whose host
+/// time moved by less than this (and not backwards) is a repeat of the last.
+constexpr double kRepeatSeconds = 0.0005;
+
+/// More repeats than this in a row is a host clock that has stopped, and the
+/// draws count again.
+constexpr int kMaxRepeats = 8;
 
 /// The torn edge of a receipt: column c loses this many rows at a torn end,
 /// a sawtooth of period 8 dots and depth 2 rows.

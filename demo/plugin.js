@@ -87,14 +87,15 @@ out vec4 fragColor;
 
 const vec3 kLuma = vec3( 0.299, 0.587, 0.114 );
 
-//The source's tone at pixel ( x, y from the top ): luma, over paper white by
-//the source's alpha; off the source is paper.
+//The source's tone at pixel ( x, y from the top ): luma, over paper white;
+//off the source is paper. An effect's input is premultiplied, so the clip
+//over paper is rgb + ( 1 - a ) as it stands.
 float toneAt( int x, int yTop )
 {
 	if( x < 0 || yTop < 0 || x >= SrcW || yTop >= SrcH )
 		return 1.0;
 	vec4 s = texelFetch( InputTexture, ivec2( x, SrcH - 1 - yTop ), 0 );
-	return dot( s.rgb, kLuma ) * s.a + ( 1.0 - s.a );
+	return dot( s.rgb, kLuma ) + ( 1.0 - s.a );
 }
 
 void main()
@@ -496,7 +497,7 @@ const demo = mountDemo({
     'The head’s image is rendered into an R32F target and read back as floats every frame, as the plugin’s glReadPixels does, and it stalls where the plugin’s does. The tones come from this browser’s GPU, not the plugin’s: a tone one float step different can move a dither decision, and error diffusion carries that along the row, so a dot pattern here is not evidence of the dot pattern the plugin prints from the same frame.',
     'Printing runs on the page’s clock in seconds, frame-relative (Pause stops the feed, Step feeds a 60th of a second, Restart sends the clock back and nothing prints until it moves on). The plugin votes on the host clock’s unit (seconds or milliseconds) over its first frames; that vote never runs here.',
     'Strobe Blocks is an FF_TYPE_INTEGER from 1 to 8 in the plugin. The kit has no integer control, so it is a dropdown of every value in that range.',
-    'No clip with transparency is offered. The plugin prints tone over paper white by the clip’s alpha, assuming straight alpha; the kit’s clips, and any file dropped in, are premultiplied on the way in, so a soft edge would print darker here than in Resolume. The generated clips offered are opaque.',
+    'No clip with transparency is offered; the generated clips are opaque. The plugin prints a clip over paper white as rgb + (1 − alpha), reading its input as premultiplied, which is how Resolume hands it to an effect; the kit’s clips, and any file dropped in, are premultiplied on the way in too, so a soft edge prints here as it would in Resolume.',
     'The canvas is drawn at the Composition size, with every dot a whole number of pixels as the plugin draws it, and then the browser scales the canvas to fit the page, which resamples the dots. Embed mode (?embed=1&size=WxH) shows it unscaled.',
     'The plugin’s Perturb test hooks and its forced-slip hook are not ported: none of them is part of what the plugin does in a host. The About block is absent, as on every page in this suite.',
     'There is no audio caveat on this page: Receipt has no audio path.',

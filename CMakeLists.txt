@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Receipt
-    VERSION 0.1.0
+    VERSION 0.1.1
     LANGUAGES CXX
 )
 
@@ -70,6 +70,7 @@ add_library(receipt_core OBJECT
     source/StoatworksAboutParams.h
     source/Diag.h
     source/Diag.cpp
+    source/GLState.h
     source/Model.h
     source/Controls.h
     source/Controls.cpp
@@ -81,12 +82,21 @@ add_library(receipt_core OBJECT
     source/Shaders.cpp
     source/Receipt.h
     source/Receipt.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(receipt_core PUBLIC source)
 target_link_libraries(receipt_core PUBLIC ffgl::sdk)
 target_compile_definitions(receipt_core PUBLIC RECEIPT_VERSION="${PROJECT_VERSION}")
 set_target_properties(receipt_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# RC01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(receipt_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" RC01)
 
 # The print engine runs on the CPU in double, and Floyd-Steinberg decides a
 # dot on `v >= 0.5`: one ulp is a different dot and every dot after it. Clang

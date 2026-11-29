@@ -13,7 +13,9 @@
  *   from Receipt.h    the Stats struct and StatsForTest, the ParamID enum, and
  *                     the whole private section (every member), minus the one
  *                     line declaring nowSeconds(), which refprint defines to
- *                     return the script's clock in seconds
+ *                     return the script's clock in seconds (repeatDraw(),
+ *                     declared there, refprint defines as false: each frame
+ *                     of a script is an instant drawn once)
  *   from Receipt.cpp  floorDiv and floorMod; dataTones, printPaperRow and
  *                     resetPrinting; and the whole of ProcessOpenGL
  *

@@ -71,6 +71,23 @@ public:
 		clockScale = scale;
 	}
 
+	/// Stand in for the steady wall clock the unit is voted against, in
+	/// seconds; negative goes back to the real one. The harness renders far
+	/// faster than real time, so a vote against the real clock would never
+	/// agree on a unit; with this `rctest --clock`, `--instant` and
+	/// `--host-ms` run Resolume's milliseconds through the vote and the switch
+	/// as a host at the frame rate would.
+	void SetWallClockForTest( double seconds )
+	{
+		wallOverride = seconds;
+	}
+
+	/// 0 while the host's unit is undecided, then 1 or 0.001.
+	double ClockScaleForTest() const
+	{
+		return clockScale;
+	}
+
 	/// Replace the seeded slips with one: at paper row `row` (a receipt row
 	/// in Static, the absolute row count in Printing), `kind` for `rows`.
 	/// kind 0 clears the override and returns to the seeded slips.
@@ -92,6 +109,8 @@ public:
 		int64_t receiptStart = 0; ///< Printing: the paper row the current receipt began at
 		int rowsThisFrame   = 0;
 		int dots = 0, pitch = 0, x0 = 0, windowRows = 0, imageRows = 0;
+		bool redrawn      = false;///< a repeat draw of the instant: the last print shown again, nothing sampled, read or printed
+		int64_t readBacks = 0;    ///< sample passes read back since the plugin started
 	};
 	const Stats& StatsForTest() const
 	{
@@ -130,6 +149,11 @@ public:
 private:
 	/// The host's clock in seconds, whatever unit it arrived in.
 	double nowSeconds();
+
+	/// Is this draw a repeat of the last instant (preview, output,
+	/// thumbnails)? See Receipt.cpp. nowSeconds is called only on the draws
+	/// that are not.
+	bool repeatDraw();
 
 	/// What a data row's tones are, and which image row a receipt's data
 	/// row prints, for the frame being rendered.
@@ -180,6 +204,38 @@ private:
 
 	std::vector< float > window;///< Static: N x R_w densities
 
+	//--- what the display showed on the last draw that printed ----------------
+	int receiptTop    = 0;
+	int receiptBottom = 0;
+	int rowBase       = 0;
+	int texRows       = 0;
+	bool notchBottom  = true;
+
+	/// Everything a repeat draw compares with the last draw that printed: the
+	/// controls that shape the print (not Age, Paper Tint or Mix, which only
+	/// the display reads), the sizes in and out, and the test hooks. Equal,
+	/// and the repeat shows the paper it has.
+	struct DrawKey
+	{
+		float params[ PT_ABOUT_FIRST ] = {};
+		int srcW = 0, srcH = 0, outW = 0, outH = 0, perturb = 0;
+		bool forcedSlip       = false;
+		int64_t forcedSlipRow = 0;
+		int forcedSlipKind = 0, forcedSlipRows = 0;
+
+		bool operator==( const DrawKey& o ) const
+		{
+			for( int i = 0; i < PT_ABOUT_FIRST; ++i )
+				if( params[ i ] != o.params[ i ] )
+					return false;
+			return srcW == o.srcW && srcH == o.srcH && outW == o.outW && outH == o.outH && perturb == o.perturb
+			       && forcedSlip == o.forcedSlip && forcedSlipRow == o.forcedSlipRow && forcedSlipKind == o.forcedSlipKind
+			       && forcedSlipRows == o.forcedSlipRows;
+		}
+	};
+	DrawKey shownKey;
+	bool shownValid = false;///< false until a draw has printed, and again after DeInitGL
+
 	//--- the clock (readout's unit voting) -----------------------------------
 	bool hostTimeSeen   = false;
 	double clockScale   = 0.0;///< 0 until decided; then 1.0 or 0.001
@@ -188,7 +244,12 @@ private:
 	double lastRawTime  = -1.0;
 	int secondsVotes    = 0;
 	int millisVotes     = 0;
-	double lastNow      = -1.0;
+	double lastNow      = -1.0;///< the clock on the last draw that counted
+	double wallOverride = -1.0;
+
+	//--- the repeat guard ------------------------------------------------------
+	double lastDrawHostTime = -1.0;///< raw host time of the last draw that counted
+	int repeatRun           = 0;
 
 	int perturb = 0;
 	bool forcedSlip        = false;

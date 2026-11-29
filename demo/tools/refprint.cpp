@@ -14,7 +14,10 @@
 // glTexSubImage2D records which paper rows were uploaded; the display shader's
 // Set records every uniform. nowSeconds() returns the script's clock in
 // seconds, which is what SetClockScaleForTest( 1 ) makes the plugin's own
-// voting return.
+// voting return; repeatDraw() is false, as every frame of a script is an
+// instant drawn once (the repeat guard reads the host's clock, and a repeat
+// shows the last print again: rctest --instant holds that); HostGLState
+// reads the viewport, which is all ProcessOpenGL takes from it.
 //
 //   refprint frames SCRIPT OUTDIR   run a frame script (below)
 //   refprint rows TONES N ROWS DITHER BLOCKS DENSITY CARRY HISTORY OUT
@@ -200,6 +203,15 @@ GLuint makeFloatTexture( int, int, const float* )
 struct ClientTransfer
 {
 };
+/// GLState.h's guard, for the one thing ProcessOpenGL reads from it.
+struct HostGLState
+{
+	GLint viewport[ 4 ] = { 0, 0, 0, 0 };
+	HostGLState()
+	{
+		glGetIntegerv( GL_VIEWPORT, viewport );
+	}
+};
 double msSince( std::chrono::steady_clock::time_point )
 {
 	return 0.0;
@@ -253,6 +265,11 @@ public:
 };
 
 #include "cut_defs.inc"
+
+bool Receipt::repeatDraw()
+{
+	return false;
+}
 
 //---------------------------------------------------------------------------
 // The harness.

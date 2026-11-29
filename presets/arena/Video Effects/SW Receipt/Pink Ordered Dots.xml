@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Pink Ordered Dots" uniqueId="RC01" className="SW Receipt">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Receipt" type="DryWetEffect" uniqueTypeId="RC01" uniqueId="4877225299873" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Receipt" type="FFGLEffect" uniqueTypeId="RC01" uniqueId="7363836872517" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Dither" T="FLOAT" default="1" value="0" storeChoices="0"/>
+        <ParamRange name="Density" T="DOUBLE" default="0.5" value="0.7">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Heat Carry" T="DOUBLE" default="0.4000000059604645" value="0.1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="History Control" T="DOUBLE" default="0.5" value="1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Strobe Blocks" T="DOUBLE" default="2" value="8">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Print Speed" T="DOUBLE" default="0.4000000059604645" value="0.4000000059604645">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Slip" T="DOUBLE" default="0.15000000596046448" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Mode" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Tear Length" T="DOUBLE" default="0.4000000059604645" value="0.4000000059604645">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Age" T="DOUBLE" default="0.15000000596046448" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Paper Tint" T="FLOAT" default="0" value="3" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="RC01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>
