@@ -477,7 +477,8 @@ const demo = mountDemo({
   // lines (the heat) and dark footage (the budget).
   sources: ['scene', 'ramp', 'grid', 'spot', 'bars', 'detail'],
 
-  // The plugin ships no factory presets. These are the page's own, expressed
+  // The plugin has no Preset control (its presets live in Resolume's own
+  // preset menu, which a page can't show). These are the page's own, expressed
   // entirely in the plugin's parameters and reachable with the controls.
   presets: {
     'Printing out of the slot': { mode: 1 },

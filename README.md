@@ -4,12 +4,14 @@
 > (Anthropic), directed and reviewed by a human author. The printer is measured rather than
 > asserted: an offline harness drives the real plugin code and reads each claim back out of the
 > picture it made (the dither's tone, the heat's thickening and run-on, the supply's sag, the
-> slips, the dot grid, the print clock and a resize mid-print), with negative controls that
-> prove the checks can fail, at two rasters and on the software renderer. It has **never been
-> loaded into Resolume on macOS**. It has been loaded by
+> slips, the dot grid, the print clock, a resize mid-print, and Resolume's clock and repeated
+> draws), with negative controls that prove the checks can fail, at two rasters and on the
+> software renderer. In Resolume on macOS it's only been driven through Arena's REST API:
+> v0.1.1 loads in Arena 7.29, and its six presets are listed, recalled exactly and drawn there
+> as stills on a test picture, never watched moving. On Windows v0.1.0 ran in Resolume Arena
+> 7.27.1 on software rendering; v0.1.1 on Windows: WINDOWS_PENDING. It's also loaded by
 > [oxbow](https://github.com/stoatworks-labs/oxbow), which is a real FFGL host but isn't
-> Resolume, and it's run in Resolume Arena 7.27.1 on Windows, on software rendering. The
-> numbers are under [Status](#status).
+> Resolume. The numbers are under [Status](#status).
 
 A thermal receipt printer as an FFGL effect for [Resolume](https://resolume.com) Arena and
 Avenue. Your clip comes out dithered, smeared with heat and a bit faint wherever the head ran
@@ -116,15 +118,84 @@ reached it, and tears it off at `Tear Length`.
 
 The dots are square and a whole number of output pixels across (3 px at 1080p on 80 mm).
 The paper's opaque and everything off it is transparent, so the layer below shows round
-the receipt. A transparent clip prints blank paper.
+the receipt. A transparent clip prints blank paper, and a keyed clip's soft edges fade into
+the paper.
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu (the dropdown at the top of the effect's panel)
+has six presets for SW Receipt. Receipt has no Preset control, so all six are Arena-only:
+
+- **Fresh Till Roll**: a new printer on fresh white paper. Little heat carried and most of
+  it taken off by History Control, four strobe blocks, so dark areas print near black, no
+  slips and no age.
+- **Flat Battery**: a sagging supply. One strobe block, so the whole head sags and dark
+  footage prints pale; a weak strobe; heavy heat carry with little History Control (thick
+  lines, long tails); and the roller slipping.
+- **Wallet Receipt**: an old, faded receipt out of a wallet. Atkinson's dither, Age near the
+  top, on ivory.
+- **Live Slit-Scan**: Mode Printing, about 91 mm/s, tearing at about 235 mm, on fresh white
+  paper.
+- **Slow Ticket**: Mode Printing, slow, about 7.6 mm/s, and short, tearing at about 53 mm,
+  with Bayer dots on canary paper, a warm head and three strobe blocks.
+- **Pink Ordered Dots**: Bayer at full History Control, eight strobe blocks (no sag) and
+  little heat carry, on pink.
+
+Print Speed and Tear Length only act in Printing, so the four Static presets put them back
+to their defaults. `presets/arena.json` has the exact names and values; the
+[user guide](docs/USER-GUIDE.md) says what each control does.
+
+There's nothing to install: the first time Arena or Avenue loads Receipt, it writes them
+into `Documents/Resolume Arena/Presets/Video Effects/SW Receipt/` (Avenue's own folders in
+Avenue) before Resolume reads that folder. Loaded anywhere but Resolume, it writes nothing.
+No preset touches Width (the head, so the dot size and the framing), Fit, Mix or Arena's
+Opacity. The two Printing presets leave Fit alone too, so set it to Tile for a slit-scan of
+the whole frame. Receipt only replaces a preset it wrote and you haven't changed: edit one
+and yours stays, delete one and it stays gone. Delete the `SW Receipt` folder to get them
+all back, or set `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
 
 ## Status
 
-**v0.1.0, released 2026-09-25.** Built from the fleet's templates in one session.
+**v0.1.1, and still early days.** v0.1.0 came out on 25 September 2026, built from the
+fleet's templates in one session. v0.1.1 adds the presets above, and:
+
+- **Every view shows the same receipt.** Resolume draws each instant more than once, for
+  its preview, its output and its thumbnails. In the first frames after the effect started,
+  while it was still working out Resolume's clock, each extra draw fed paper of its own in
+  Printing, so the views showed different rows and the receipt that followed came out
+  different from one drawn once. A repeat draw now feeds nothing.
+- **An extra view costs only the display pass.** A repeat draw with nothing changed that
+  shapes the print (Age, Paper Tint and Mix only touch the display) no longer samples the
+  frame, reads it back, prints it or uploads it again. At three draws an instant that
+  roughly halves the cost or better (figures below).
+- **No jump a few frames in.** When the plugin moved onto Resolume's clock it took the
+  difference between the two clocks as elapsed time and printed a quarter-second of paper in
+  one frame (the eighth: by then 122 rows had printed instead of 44). That frame now prints
+  one frame's rows.
+- **Soft edges fade into the paper.** The half-transparent edges of a keyed clip printed as
+  grey dots, because the plugin read its input as straight alpha; Resolume hands an effect
+  premultiplied colour, and the plugin now reads it that way. Opaque clips print byte for
+  byte as before.
+- **It gives Resolume's drawing state back as it found it.** Before, a frame left the host
+  with its program, vertex array, textures, active texture unit, read framebuffer and clear
+  colour changed; the host's blend, depth, scissor or culling changed the picture; and a host
+  that left a pixel-upload buffer bound would have stopped it drawing at all.
+- **Adding it no longer runs a shell command.** The first instance made its log folder
+  with `mkdir -p` through a shell, about 4 ms, and an apostrophe in your home folder's name
+  stopped the log. The log now starts when the plugin first sets up its graphics. Inside
+  Resolume the first instance still touches the disk, once a launch, for the presets.
+
+**macOS, v0.1.1 in Resolume Arena 7.29**: Resolume has only driven it through its REST
+API. It loads, and every one of the six presets is listed under SW Receipt and recalls
+exactly the values `presets/arena.json` asks for, read back through the API. Each was drawn
+there as a still on a test picture; none was watched moving, so the fixes above are proven
+by the harness, not in Resolume.
+
 The [user guide](https://stoatworks-labs.com/software/receipt/guide/) covers every
-control. Here's what `tools/verify.sh` shows on this Mac (Apple M4 Max, macOS 26.4), on a
-fresh universal build, at 320×180 and 1280×720, and again at 320×180 on Apple's software
-renderer:
+control. Here's what `tools/verify.sh` shows on this Mac (Apple M4 Max, macOS 26.4.1), on a
+fresh universal build, at 320×180 and 1280×720, again at 320×180 on Apple's software
+renderer, and from v0.1.1 once more at 320×180 as Resolume clocks a plugin (SetTime in
+milliseconds an hour in, the unit left to the plugin's vote, every frame drawn three times):
 
 | check | what it establishes |
 | --- | --- |
@@ -135,17 +206,28 @@ renderer:
 | `--grid` | every pixel is ink, paper or off the paper exactly as the dot grid says (921,600 of them at 1280×720, pitch 2), every cell uniform |
 | `--printing` | the rows printed after 0.45 s are the same at 60, 50 and 30 fps, and a frame's rows sit exactly where elapsed time puts them; the receipt tears at the length |
 | `--resize` | 77,760 dots (29,122 of them ink) unchanged across a resize mid-print |
-| `--alpha` | paper alpha 1 and off-paper 0 from a half-transparent clip; Mix fades both; a clear clip prints blank |
-| `--negative` | seven perturbed printers — no heat carried, no budget, diffusion that loses its error, a short slip, a fractional pitch, a per-frame clock, a resize that clears the paper — each **fails** its check |
+| `--alpha` | paper alpha 1 and off-paper 0 from a half-transparent clip; Mix fades both; a clear clip prints blank; from v0.1.1 a keyed clip is read as premultiplied: white at half alpha prints blank paper (v0.1.0 inked 28,756 dots at 320×180) and a grey of ¼ at half alpha fires exactly 24/64 of Bayer's dots (v0.1.0: 28/64) |
+| `--instant` | from v0.1.1: 40 instants drawn three times are the instants drawn once, the same rows and the same picture, with **one** read-back an instant in Static and in Printing (v0.1.0: three); on a millisecond host before its unit is settled, the three draws of each instant show the same rows (v0.1.0: 8 of 12 instants disagreed) |
+| `--clock` | from v0.1.1: Printing on hosts in milliseconds and in seconds an hour in, and in milliseconds from 0, the unit left to the vote: every one of 30 frames prints exactly the rows elapsed time says, across the switch onto the host's clock (v0.1.0: 22 of 30 off on the two hosts an hour in) |
+| `--glstate` | from v0.1.1: a host state that is none of the defaults (blend, depth test, scissor and culling on, its own program, vertex array, buffers and textures on four units, pixel pack and unpack buffers bound, odd alignments and row lengths, a clear colour, a separate read framebuffer) comes back unchanged from InitGL, every draw in Static and Printing, and DeInitGL, and the picture is a clean context's: 18 checks (v0.1.0 failed 11) |
+| `--construct` | from v0.1.1: the process's first constructor takes **16 µs** (bound 1 ms; v0.1.0: 4,315 µs) and makes no folder; after InitGL the log is written, through a path with a quote in it (v0.1.0: not written) |
+| Resolume's clock | from v0.1.1: every check from `--dither` to `--glstate` passes again at 320×180 with `--host-ms --repeat 3` |
+| repeat | from v0.1.1: 40 frames through `--pipe` in Static and Printing, drawn three times under Resolume's clock, are byte for byte the frames drawn once and on the declared clock (v0.1.0, Printing: 40 of 40 and 32 of 40 differed) |
+| `--negative` | nine negative controls, each of which **fails** its check: seven perturbed printers (no heat carried, no budget, diffusion that loses its error, a short slip, a fractional pitch, a per-frame clock, a resize that clears the paper) and, from v0.1.1, v0.1.0's clock (every draw counted, the switch a jump), against `--instant` and against `--clock` |
+| Arena presets | from v0.1.1: the preset XML compiled in is what `presets/arena.json` says (the preset kit's `build . --check`) |
 | mutation | one character of the shipped GLSL (the tear notch's depth) was caught by `--alpha` at both rasters, then reverted |
 | `tools/sweep.py` | all **14** controls measurably change the picture |
 | shaders | all 3, as the plugin compiles them, through `glslc`; no reserved word |
 | `--pipe` | 2.5 frames in, exactly 2 out; an unknown cue refused (2); a failed render and a closed stdout (`\| head -c 1`) each exit 1; options and integers step, sliders ramp |
-| the bundle | universal (`x86_64 arm64`, the two slices' output byte-identical under Rosetta), exports `plugMain`, ad-hoc signs; `oxbow` reports `SW Receipt` / `RC01` / `effect` and renders 120 frames |
+| the bundle | universal (`x86_64 arm64`, the two slices' output byte-identical under Rosetta), exports `plugMain`, ad-hoc signs, carries the version `CMakeLists.txt`'s `project()` declares (0.1.1; until v0.1.1 the check looked for a fixed 0.1.0); `oxbow` reports `SW Receipt` / `RC01` / `effect` and renders 120 frames |
 
 Render cost at the defaults, best of three runs of 60 frames, `glFinish` both
 sides, on a machine shared with other builds: **1.7 ms** at 720p, **1.9 ms** at
 1080p, **2.6 ms** at 4K (Bayer 0.9 / 1.1 / 1.4 ms; Printing 0.4 / 0.4 / 1.1 ms).
+That's one draw a frame. Resolume draws each instant two or three times, and at three
+draws an instant (`rctest --bench --repeat 3`, on a heavily loaded machine, so take them
+as rough) Floyd–Steinberg went from 5.2 / 5.8 / 7.7 ms to **2.6 / 3.1 / 3.7 ms** in
+v0.1.1, and Printing from 1.1 / 1.3 / 2.5 ms to **0.4 / 0.7 / 1.0 ms**.
 The print itself (dither, heat, budget, paper) runs on the CPU at the head's resolution,
 1.2 ms whatever the output's size. Floyd–Steinberg is serial in both directions, and a GPU
 version would be over a thousand dependent draws a frame ([AGENTS.md](AGENTS.md) has the
@@ -158,16 +240,20 @@ measured.
 
 ### Not established
 
-It has **never been loaded into Resolume on macOS**. Everything above was compiled,
-rendered and measured offline against the real plugin class in a headless CGL context,
-plus an `oxbow` load. The read-back that feeds the CPU waits for the GPU, and what that
-costs inside a real composition hasn't been measured. The printer's constants (the paper's
-threshold and saturation, the heat's spread, the supply's budget) were chosen rather than
-measured from a printer. Feed jitter isn't modelled (slips are whole rows), and a dense row
-sags rather than being re-strobed. On Windows, a build of this source loads, registers and
-renders in Resolume Arena 7.27.1 on software rendering (win-lab, no GPU), with every
-control as declared and all 14 moving the picture (the fleet's Arena gate, 9 of 9), which
-says nothing about a GPU or about speed. There's no OpenFX port and there are no presets.
+**In Resolume on macOS it's only been driven through Arena's REST API** (above): it
+loads, and its presets list, recall and draw as stills. Everything in the table was
+compiled, rendered and measured offline against the real plugin class in a headless CGL
+context, plus an `oxbow` load; the harness plays Resolume's clock and its repeated draws,
+but nobody has watched Printing feed in Arena's own window. The read-back that feeds the
+CPU waits for the GPU, and what that costs inside a real composition hasn't been measured.
+The printer's constants (the paper's threshold and saturation, the heat's spread, the
+supply's budget) were chosen rather than measured from a printer. Feed jitter isn't
+modelled (slips are whole rows), and a dense row sags rather than being re-strobed. On
+Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on
+software rendering (win-lab, no GPU), with every control as declared and all 14 moving the
+picture (the fleet's Arena gate, 9 of 9), which says nothing about a GPU or about speed.
+v0.1.1 on Windows: WINDOWS_PENDING. There's no OpenFX port, and no Preset control: the six
+presets are only in Resolume's own menu.
 
 ## Browser demo
 
@@ -205,23 +291,36 @@ The offline harness renders the real plugin class headless:
 ./build/rctest --out /tmp/frame.png --size 1920x1080   # the moving card
 ./build/rctest --list                                  # every control, kind and default
 ./build/rctest --dither --history --budget --slip --grid --printing --resize --alpha
+./build/rctest --instant --clock --glstate             # repeat draws, Resolume's clock, the host's GL state
+./build/rctest --printing --host-ms --repeat 3         # any check as Resolume clocks it
+./build/rctest --construct                             # the constructor is quick (run it alone)
 ./build/rctest --negative                              # and the checks can fail
 ./build/rctest --offline                               # what needs no GL (CI)
-./build/rctest --bench                                 # 720p, 1080p and 4K, by stage
+./build/rctest --bench                                 # 720p, 1080p and 4K, by stage (--repeat 3 too)
 python3 tools/sweep.py                                 # no control is silently dead
 tools/verify.sh                                        # all of it, on a fresh universal build
 ```
 
 Every check takes `--size`; run it at 320×180 as well as the raster you care
-about, and with `RCTEST_RENDERER=software` for what CI sees. Footage goes through
-the real plugin with `--pipe`, in the fleet's frame format; `--fps` is the clock
-Printing scrolls by:
+about, and with `RCTEST_RENDERER=software` for what CI sees. CI runs `--offline`, the
+shaders, the checks from `--dither` to `--alpha` and `--negative` at 320×180, and the
+sweep; `--instant`, `--clock`, `--glstate`, `--construct`, the pass under Resolume's clock,
+the `--pipe` repeat step and the Arena presets step are only in `tools/verify.sh` (CI's
+`--alpha` and `--negative` do run the new keyed-clip checks and negative controls inside
+them). Footage goes through the real plugin
+with `--pipe`, in the fleet's frame format; `--fps` is the clock Printing scrolls by:
 
 ```bash
 ffmpeg -i in.mov -f rawvideo -pix_fmt rgba - \
   | ./build/rctest --pipe --size 1920x1080 --fps 30 --script cues.txt \
   | ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 30 -i - out.mov
 ```
+
+The presets in Resolume's menu are written by hand in `presets/arena.json`.
+`arena_presets.py build .`, from the fleet's preset kit
+(stoatworks-backend/resolume-presets), turns that into the XML under
+`presets/arena/`, which is committed and compiled into the plugin, and
+`tools/verify.sh` checks it is current.
 
 [`CLAUDE.md`](CLAUDE.md) has the full command reference, and [`AGENTS.md`](AGENTS.md) the
 model and the traps.

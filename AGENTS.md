@@ -10,8 +10,10 @@ tell anybody this works.
 
 A thermal receipt printer as an FFGL 2.1 effect (`RC01`, shown as `SW Receipt`) for
 Resolume Arena and Avenue. C++17 + GLSL 4.10, CMake, universal macOS `.bundle` (and a
-Windows `.dll` that CI will build once there is a repo to run it). MIT; intended home
-`github.com/stoatworks-labs/receipt`. Released v0.1.0 on 2026-09-25.
+Windows `.dll`, which CI builds). MIT; public at `github.com/stoatworks-labs/receipt`.
+Released v0.1.0 on 2026-09-25. **v0.1.1** adds six Arena-native presets (below) and the
+fixes under "Resolume's habits, found for v0.1.1" in the traps. On macOS Resolume has only
+driven it through its REST API (the presets); v0.1.1 on Windows: WINDOWS_PENDING.
 
 Built 2026-09-25 in one session (tranche five, an idea Allan picked) from
 `specs/SPEC-receipt.md` with `BRIEF.md` and `BRIEF-ADDENDUM.md`: toner for a print
@@ -84,10 +86,14 @@ And what falls out, none of it drawn:
 | `source/Model.h` | The printer, described; the constants; the `Perturb` bits; the option tables; the Bayer matrix; the head's layout on the output; the tear notch; the integer hash and the slip schedule. |
 | `source/Controls.{h,cpp}` | Every slider to its physical unit. |
 | `source/Printer.{h,cpp}` | **The print engine**: dither, history control, budget, heat, paper — one data row at a time, on the CPU, in double. |
-| `source/Shaders.{h,cpp}` | The sample pass (the clip to the head's dots, an exact area average) and the display pass (dots to pixels, the stock, the dye, Age, Mix). |
-| `source/Receipt.{h,cpp}` | The plugin: parameters, the clock, the feed (slips, Static's window, Printing's ring and tear), the read-back and upload, the test hooks. |
+| `source/Shaders.{h,cpp}` | The sample pass (the clip to the head's dots, an exact area average, the input read as premultiplied) and the display pass (dots to pixels, the stock, the dye, Age, Mix). |
+| `source/Receipt.{h,cpp}` | The plugin: parameters, the clock (unit voting; from v0.1.1 `repeatDraw()`, the fleet's repeat guard, and the switch onto the host's clock by the host's own step), the feed (slips, Static's window, Printing's ring and tear), the read-back and upload, the `DrawKey` a repeat draw compares, the test hooks. |
+| `source/GLState.h` | `HostGLState` (from fax, two units): the host's state saved on entry to InitGL, ProcessOpenGL and DeInitGL and put back on every return; blend, depth, scissor and cull off, unit 0 active and no pixel pack or unpack buffer bound for the passes meanwhile. |
+| `source/ArenaPresets.{h,cpp}` | The fleet kit's preset installer, vendored: Resolume's preset folder, once per process, only inside Arena or Avenue. |
+| `presets/arena.json` | The six Arena presets, written by hand (there is no Preset control to generate them from). |
+| `presets/arena/` | The preset XML, built by the kit from `arena.json`, committed, compiled in by `cmake/ArenaPresets.cmake` (`arena_presets_embed(receipt_core … RC01)`). |
 | `source/PassBuffer.*` | tinsel's FFGLFBO with the leak fixed, for the head's image. |
-| `source/Diag.{h,cpp}` | A log file, for the shader that will not compile. |
+| `source/Diag.{h,cpp}` | A log file, for the shader that will not compile. From v0.1.1 opened by InitGL, never the constructor, and the folder made with mkdir(2), not a shell. |
 | `tools/rctest/` | The offline harness: renders, measures, benchmarks, pipes, dumps shaders. |
 | `tools/check-shaders.sh` | glslc on the dumped shaders; verify.sh and CI both call it. |
 | `tools/sweep.py` | No control is silently dead. |
@@ -95,11 +101,18 @@ And what falls out, none of it drawn:
 
 Per frame:
 
+0. **clock** — from v0.1.1, `repeatDraw()` first: a draw whose host time moved by less
+   than `kRepeatSeconds` (0.0005 s, raw units until the unit is voted) is a repeat, for up
+   to `kMaxRepeats` (8) in a row, and moves nothing (not the clock, not the vote's
+   baseline). A repeat whose `DrawKey` (every parameter but Age, Paper Tint and Mix, the
+   sizes in and out, the test hooks) matches the last draw that printed skips steps 1–4
+   and only runs the display, from the geometry kept in members.
 1. **sample** (GPU) — the host's picture to the head's image, N × R_img R32F tone. Each
    dot is the exact area average of the source pixels under it: its footprint is
    [c·U, (c+1)·U) in units of 1/N source pixel (U = the source's width for Letterbox and
    Tile, its height for Rotate), every overlap an integer. Tone is Rec. 601 luma over
-   paper white by the source's alpha.
+   paper white with the input read as premultiplied: t = dot(rgb, luma) + (1 − a) (from
+   v0.1.1; v0.1.0 took straight alpha, dot(rgb, luma)·a + (1 − a)).
 2. **read-back** — `glReadPixels` of the whole image (576 × 324 floats for a 16:9 clip).
 3. **print** (CPU) — Static: the receipt, centred on the window, printed afresh from its
    first visible row with a cold head. Printing: `floor( accumulated rows/s × dt )` new
@@ -189,10 +202,16 @@ check holds every cell's pixels identical.
 
 ### A host can leave a pixel buffer bound
 
-Not hit, guarded: a bound `GL_PIXEL_UNPACK_BUFFER` turns `glTexSubImage2D`'s pointer
-into an offset into it and a bound pack buffer takes the read-back; a row length left
-set tears every row. `ClientTransfer` in `Receipt.cpp` sets all of that for each
-transfer and puts back what the host had.
+A bound `GL_PIXEL_UNPACK_BUFFER` turns a texture call's pointer into an offset into it
+and a bound pack buffer takes the read-back; a row length left set tears every row.
+`ClientTransfer` in `Receipt.cpp` sets all of that for each transfer and puts back what
+the host had, and v0.1.0's notes called the trap "not hit, guarded". Only the transfers
+were. The allocations (`makeFloatTexture`'s `glTexImage2D` with a data pointer, and the
+head image's FBO texture) also read a bound unpack buffer, and fail: under `--glstate`'s
+buffer pass every frame of v0.1.0's code failed (4 of 4, Static and Printing). From
+v0.1.1 `HostGLState` unbinds both pixel buffers and zeroes both row lengths round the
+whole of InitGL, ProcessOpenGL and DeInitGL; `ClientTransfer` stays as the inner guard.
+No real host has been seen to leave one bound.
 
 ### Two slices, one dither
 
@@ -211,10 +230,94 @@ plugin otherwise leaves at dt = 0, so even at 60 fps it prints one frame's rows 
 The control was meant to bite at 30 and 50 fps; it bites everywhere, which is still a
 failed check.
 
+### Resolume's habits, found for v0.1.1
+
+Each was a real defect, and each has a check that fails on v0.1.0's code (old against
+new is in the code commit, 18d3c13).
+
+**Resolume draws each instant two or more times** (its preview, its output, its
+thumbnails) at one SetTime. Once the unit was voted that fed no paper (the step was 0),
+but until then the clock ran on the wall, which moves between the draws of one instant,
+so each draw fed rows of its own and preview and output disagreed; every repeat also
+moved the vote's baseline, and every draw ran the sample pass and its read-back (a stall
+on everything queued, the host's layers included) and, in Static, the whole print.
+**`repeatDraw()` is the fleet's guard** (`kRepeatSeconds` 0.0005, in raw units until the
+unit is known; `kMaxRepeats` 8, more is a stopped clock): a repeat moves nothing, and
+`nowSeconds()` is called only on the draws that are not repeats. `--instant`: 120
+read-backs for 40 instants drawn three times on v0.1.0's code (40 now), and on a
+millisecond host before the vote 8 of 12 instants' three draws showed different rows.
+
+**A repeat draw whose inputs match can skip everything but the display pass.** The
+`DrawKey` is every parameter below the About block with Age, Paper Tint and Mix zeroed
+(the display reads those, the print does not), the source and output sizes, `perturb`
+and the forced-slip hook. Equal to the last draw that printed (`shownValid`), the repeat
+shows the paper it has: no sample, read-back, print or upload; `Stats.redrawn` says so and
+`Stats.readBacks` does not move. Anything that would print differently prints again, on
+a step of 0. **A new test hook or anything else that shapes the print must go in
+`DrawKey`**, and the geometry the display reads (`receiptTop`, `receiptBottom`, `rowBase`,
+`texRows`, `notchBottom`) lives in members for the redraw. At three draws an instant
+(`--bench --repeat 3`, a machine at load ~30, rough): Floyd–Steinberg 5.16 / 5.80 / 7.71
+ms → 2.61 / 3.10 / 3.65 at 720p / 1080p / 4K; Printing 1.12 / 1.26 / 2.51 → 0.42 / 0.71 /
+0.98.
+
+**The frame the unit settled on was a jump across the two clocks.** Their difference is
+the host's origin (an hour in, 3,600,000 ms), the 0.25 s frame clamp cut it to a
+quarter-second, and Printing fed that many rows at once (about 84 at the default
+speed): `--clock` counted 122 rows printed by frame 8 instead of 44, and 22 of 30
+frames off schedule from then on, on both hosts an hour
+in (the host from 0 has no origin to jump across). **On the settling frame `lastNow` is
+restated on the host's clock a frame back by the host's own step** (the one the vote has
+just measured), so the frame prints one frame's rows. **The unit vote needs
+`SetWallClockForTest` to reproduce the switch**: the harness renders far faster than real
+time, so against the real wall clock the vote never agrees on a unit. `--clock`,
+`--instant` and `--host-ms` drive it in lockstep with the host's time (4 ms on at each
+repeat draw). The harness's declared clock (`SetClockScaleForTest(1)`) never meets the
+vote at all.
+
+**An effect's input is premultiplied.** The sample pass took straight alpha,
+dot(rgb, luma)·a + (1 − a), so a half-transparent edge, already darkened by its alpha,
+was darkened again and printed as grey dither: premultiplied white at half alpha inked
+28,756 dots at 320×180, and a grey of ¼ at half alpha fired 0.4375 of Bayer's dots for
+0.375. Now t = dot(rgb, luma) + (1 − a), the clip over white paper as it stands. Opaque
+clips are byte-identical.
+
+**The host's GL state went back changed.** A frame left the host with no program and no
+vertex array (`ffglex::Scoped*` reset to 0, not to what was bound), units 0 and 1 cleared
+and unit 0 active, the read framebuffer moved (binding `GL_FRAMEBUFFER` moves both), and,
+when it allocated, a clear colour of transparent black; InitGL's quad left the vertex
+array and array buffer at 0. The other way, the host's blend, depth test, scissor or
+culling changed the picture, and a bound unpack buffer failed every frame (above).
+`--glstate` failed 11 of 18 on v0.1.0's code. **`HostGLState` (`GLState.h`) wraps InitGL,
+ProcessOpenGL and DeInitGL**; ProcessOpenGL's viewport for the display is the one it
+captured.
+
+**The constructor took 4.3 ms**: the first one in a process opened the log, which ran
+`mkdir -p '<folder>'` through `std::system()`, and a quote in the path ended the shell's
+quoting, so no folder and no log. Arena 7.29 deinitialises one instance on another
+thread while it constructs the next, and the SDK's prototype can be deleted mid
+instantiateGL behind a slow constructor. **Never call `diag::init` from the
+constructor**: InitGL calls it, and the folder is made with mkdir(2), a component at a
+time. `--construct` must time the process's FIRST `Receipt`, so `main()` runs it before
+anything else and in a context of its own, with `RECEIPT_LOG_DIR` pointed at a fresh
+folder with a quote in its name: 15–16 µs now, against a 1 ms bound. Inside Resolume the
+constructor still calls `installBundled` (the presets) and may touch the disk once; its
+logger, `presetLog`, calls `diag::init` itself so the line is not lost.
+
+### Two traps for the demo's port check
+
+`demo/tools/check_port.mjs` cuts the `nowSeconds()` declaration out of `Receipt.h` with
+a regex that needs the one-line `///` comment directly above it ("The host's clock in
+seconds…"): put anything new elsewhere. And `refprint.cpp` compiles all of
+`ProcessOpenGL` cut from `Receipt.cpp`, so anything new it calls needs a stub there:
+v0.1.1 added a `HostGLState` that only reads the viewport and a `repeatDraw()` that
+returns false (a script's frame is an instant drawn once), so the redraw path is not
+compared; `--instant` holds it.
+
 ### Inherited from the fleet, and all still true here
 
-`ScopedFBOBinding` does not restore the viewport (the host's is captured first and
-restored before the display, with the host's FBO bound explicitly); every
+`ScopedFBOBinding` does not restore the viewport (the host's is captured first, from
+v0.1.1 by `HostGLState`, and restored before the display, with the host's FBO bound
+explicitly); every
 `ffglex::Scoped*` clears to 0 on exit, so every `Ensure()` and every texture allocation
 happens before anything binds a texture, and the passes use raw binds they clear
 themselves; `FFGLFBO::Release()` leaks the colour texture (`PassBuffer::Destroy()`
@@ -233,7 +336,10 @@ of them; `kPi`, not `M_PI`.
 ## Would this hold on another rasteriser, at another raster?
 
 One line per check. Every tolerance is derived, not fitted; every check ran at 320×180
-and 1280×720 in `verify.sh`, and at 320×180 on Apple's software renderer.
+and 1280×720 in `verify.sh`, and at 320×180 on Apple's software renderer; from v0.1.1
+every one from `--dither` to `--glstate` also runs at 320×180 under `--host-ms --repeat 3`
+(Resolume's clock: milliseconds an hour in, the unit voted, every frame drawn three
+times), each to its own tolerance.
 
 What makes them rasteriser-proof by construction: **the print is the CPU's, in double,
 with no contraction** — no GPU arithmetic touches a bit or a density; **every GPU
@@ -256,7 +362,12 @@ display's `exp2` (3 ulp, GLSL 4.10 §8.2) and two `exp`s that Age 0 multiplies b
 | `--grid` | every pixel classified off / paper / ink from the stated layout; every cell uniform; the paper's extent | exact: ink R = 0.048, paper R = 0.955, threshold at half the paper; uniformity is float equality within a cell (the display is a function of the cell alone at Mix 1) | at pitch 1 (320×180) uniformity is trivially true and says so; the placement half is not (x0 = −128) |
 | `--printing` | the frame's rows and the receipt's top, in whole rows, at 60/50/30 fps; the tear | exact integers; floor(r·t) in double, asserted ≥ 10⁻⁹ from any whole row at every frame used | window rows differ; the rows printed do not (time, not raster) |
 | `--resize` | every dot in view before and after a resize | 10⁻⁶ on D (the same floats through the same shader) | the two rasters' visible dots overlap differently; > 1,000 compared at both |
-| `--alpha` | alpha on and off the paper at Mix 1, 0.25, 0 | 3 × 2⁻²⁴: the mix's two products and a sum at values ≤ 1; Mix 0 colour exact | none |
+| `--alpha` | alpha on and off the paper at Mix 1, 0.25, 0; from v0.1.1 two keyed (premultiplied) fields: white at half alpha (0.5, 0.5, 0.5, 0.5), and a grey of ¼ at half alpha (0.125, …, 0.5) on Bayer | 3 × 2⁻²⁴: the mix's two products and a sum at values ≤ 1; Mix 0 colour exact; the white prints no inked dot (the dot reading's tolerance); the grey's tone 0.625 (d = 0.375, 1/128 from every Bayer threshold) fires exactly 24/64 over whole tiles | none |
+| `--instant` | 40 instants drawn once and three times in Static (defaults) and Printing (Tile); 12 on a millisecond host before its unit is voted, the wall 4 ms on per draw | rows printed and read-back counts exact (one an instant); pictures equal within 10⁻⁶ as floats (the software renderer is not bit-repeatable; this GPU is); on the ms host, every draw of an instant the same rows printed, and the last the once-drawn session's | none: the guard is on host time, not pixels |
+| `--clock` | Printing on Tile, 30 frames at 60 fps, on three hosts (ms an hour in, as Resolume; seconds an hour in; ms from 0), the unit left to the vote with the wall clock injected | exact: the unit settled is the host's (0.001 or 1), and every frame's rows are floor(r·t) in whole rows, r·t asserted ≥ 10⁻⁶ from a whole row on every frame used | none (time, not raster) |
+| `--glstate` | a host state that is none of the defaults, in four passes (what a host keeps bound; blend, depth, scissor, cull; pixel buffers and row lengths; all at once), round four frames of Static and Printing, then InitGL and DeInitGL with all of it dirty: 18 checks | exact: every item as it was handed over on every draw; the picture within 10⁻⁶ of a clean context's, and no frame failed | the picture is compared at the raster given; state is API, not raster |
+| `--construct` | 50 constructors in a fresh process; the log after InitGL | the first under 1 ms (a shell's fork and exec is milliseconds; the parameter table is microseconds); no log folder made by any constructor; after InitGL the log is in `RECEIPT_LOG_DIR`, a path with a quote in it, and says the plugin loaded | none; must be the first `Receipt` in the process |
+| repeat (verify.sh) | 40 `--pipe` frames of a moving bar at 320×180, Static and Printing on Tile: under `--host-ms` drawn once, drawn three times, and on the declared clock | **byte for byte**, all three | its own raster |
 | `--laws`, `--names`, `--cues` | control laws, constants, layout laws, Bayer recursion, slip statistics, names, cue kinds | 10⁻¹²; exact; slip counts within 6σ of the binomial (a false alarm 2 × 10⁻⁹) | none (no GL) |
 | sweep | any subpixel differs | ≥ 1 | 320×180 here, 160×90 in CI |
 
@@ -271,9 +382,11 @@ six-fold margin.
 
 ### The negative controls
 
-`rctest --negative` runs seven; `--perturb BITS` runs any check verbosely against one.
-Each perturbs the *plugin* — a `Perturb` bit the shipped plugin carries at zero — never
-the harness's expectation.
+`rctest --negative` runs nine (seven before v0.1.1: one new perturbation, against two
+checks); `--perturb BITS` runs any check verbosely against one. Each perturbs the
+*plugin* — a `Perturb` bit the shipped plugin carries at zero — never the harness's
+expectation. `--glstate` and `--construct` have no perturbation; their v0.1.0 failures
+(11 of 18; a 4,315 µs constructor and no log) were measured on the old code itself.
 
 | perturbation | what fails, at 320×180 and 1280×720 |
 | --- | --- |
@@ -284,6 +397,7 @@ the harness's expectation.
 | a display pitch of W / N pixels | `--grid`: 2 — pixels misclassified, cells non-uniform |
 | Printing advancing a 60th of a second a frame | `--printing`: all 4 (see the trap above for why 60 fps too) |
 | a resize that clears the paper | `--resize`: 1 |
+| every draw counted and the switch a jump across the clocks: v0.1.0's clock (v0.1.1, `kPerturbEveryDraw`, 128) | `--instant`: all 3 (120 read-backs for 40 instants, Static and Printing; 8 of 12 instants' draws disagreeing on the ms host); `--clock`: 2 of 3, the two hosts an hour in, 22 of 30 frames off (122 rows printed by frame 8, for 44); the host from 0 has no origin to jump across |
 
 ### The mutation
 
@@ -314,13 +428,18 @@ binary.
   visible row of a receipt centred on the window. Rows above the window are not printed,
   so their heat and error are not carried in.
 - **Printing's image starts 3 mm below the torn edge**; its rows come from the frame on
-  screen when the head reaches them; a frame prints at most a quarter-second of rows;
-  a tear drops the dither's error and keeps the head's heat.
+  screen when the head reaches them; a frame prints at most a quarter-second of rows
+  (from v0.1.1 the frame the unit vote settles on counts the host's own step, so the
+  clamp never meets the switch); a tear drops the dither's error and keeps the head's
+  heat.
 - **The torn edge** is a sawtooth, period 8 dots, 0–2 rows deep, at both ends of a
   Static receipt and the top of a Printing one (the bottom is the slot).
-- **Tone is Rec. 601 luma of the clip over paper white by its alpha** (straight alpha
-  assumed), so a transparent region prints nothing. Dithered in the signal, not in
-  linear light, as a printer driver hands an 8-bit grey to the head.
+- **Tone is Rec. 601 luma of the clip over paper white**, the input read as
+  premultiplied (Resolume hands an effect colour times alpha): t = dot(rgb, luma) +
+  (1 − a), so a transparent region prints nothing and a soft edge fades into the paper.
+  v0.1.0 assumed straight alpha and printed soft edges as grey dither (the traps).
+  Dithered in the signal, not in linear light, as a printer driver hands an 8-bit grey
+  to the head.
 - **Output alpha**: the paper is opaque (alpha 1 whatever the clip's), off the paper is
   transparent black, and Mix fades colour and alpha together. Resolume's demo clips
   carry alpha (three of the eight surveyed): the rings and the particles print as marks
@@ -335,6 +454,8 @@ binary.
 - **History Control acts on the heater's own predicted heat**, not on the last row's bits
   (the other common firmware scheme); at 1 it is perfect for firing heaters.
 - **No feed jitter, no re-strobing** (the limits above).
+- **No Preset control.** v0.1.1 adds six Arena-native presets in Resolume's own menu
+  instead (see *Arena-native presets*); `presets/arena.json` is written by hand.
 - **Parameter names** are the spec's, all ≤ 16 characters (`History Control` is 15).
 - **Strobe Blocks is a real integer 1..8**; blocks are floor(kN/S) wide, so 5 and 7
   blocks are unequal by a dot.
@@ -381,7 +502,7 @@ and 1280×720 (and 320×180 on the software renderer, all passing).
   and 0.375 at Mix 0.25, the source itself at Mix 0; a transparent black clip prints
   blank paper.
 - **Negative controls.** All seven fail their check, at both rasters and on the software
-  renderer.
+  renderer (nine from v0.1.1, below).
 - **Mutation.** Caught by `--alpha` (above).
 - **No dead controls**, all 14, with the four About entries skipped.
 - **Every shader compiles** through `glslc`, all 3, as the plugin hands them to the
@@ -394,7 +515,9 @@ and 1280×720 (and 320×180 on the software renderer, all passing).
   `--pipe` output on footage is byte-identical to arm64's.
 - **The bundle** is universal (`x86_64 arm64`), exports `_plugMain`, carries
   `com.stoatworks.ffgl.receipt` and version 0.1.0, ad-hoc signs, and `oxbow` reports
-  `SW Receipt` / `RC01` / `effect` and renders 120 frames through `plugMain`.
+  `SW Receipt` / `RC01` / `effect` and renders 120 frames through `plugMain`. (verify.sh's
+  plist check looked for a hard-coded 0.1.0 then; from v0.1.1 it reads the `project()`
+  VERSION from `CMakeLists.txt`, below.)
 - **Render cost** (above): 1.7 / 1.9 / 2.6 ms at 720p / 1080p / 4K at the defaults.
 - **On footage, by eye only:** eight of Resolume's bundled demo clips (Beat 001, Bass 003,
   Synth 004, Trinity_09, IntoTheGlow_02, OrganicMotions_06, BattleWeapon_Tank_09,
@@ -405,23 +528,76 @@ and 1280×720 (and 320×180 on the software renderer, all passing).
   grows the receipt from the slot and tears it at about 2.9 s. The first defaults'
   black slabs were found this way.
 
+### Added for v0.1.1 (2026-11-29, same machine, macOS 26.4.1)
+
+`tools/verify.sh` green (76 ok), the oxbow step and the Arena presets step included,
+against a fresh universal build. Old against new is in the code commit (18d3c13).
+
+- **Instant.** 40 instants drawn three times are the instants drawn once, in Static at
+  the defaults and in Printing on Tile, with 40 read-backs, not 120; on a millisecond
+  host before the vote, every instant's three draws show the same rows (v0.1.0: 8 of 12
+  disagreed).
+- **Clock.** Printing on all three hosts: every one of 30 frames on floor(r·t), across
+  the switch (v0.1.0: 22 of 30 off on the two hosts an hour in; 122 rows printed by
+  frame 8, for 44); the unit settles on frame 8.
+- **GL state.** All 18 `--glstate` checks: every item handed back on every draw of
+  Static and Printing and after InitGL and DeInitGL, no frame failed, the picture a clean
+  context's (v0.1.0: 11 of 18 failed).
+- **Alpha.** Premultiplied white at half alpha prints blank paper (v0.1.0: 28,756 dots
+  inked at 320×180, 92,677 at 1280×720); a grey of ¼ at half alpha fires exactly 0.375 of
+  Bayer's dots (v0.1.0: 0.4375). The four v0.1.0 alpha checks pass unchanged, and opaque
+  clips are byte-identical.
+- **Construct.** The first constructor 15–16 µs (v0.1.0: 4,315 µs), no folder; after
+  InitGL the log is written through a path with a quote in it (v0.1.0: not written).
+- **Resolume's clock.** Every check from `--dither` to `--glstate` passes again at
+  320×180 under `--host-ms --repeat 3`.
+- **Repeat.** 40 `--pipe` frames, Static and Printing: drawn three times under
+  Resolume's clock, and on the declared clock, byte for byte the frames drawn once
+  (v0.1.0, Printing: 40 of 40 and 32 of 40 differed).
+- **Negative controls.** All nine fail their check, at both rasters and on the software
+  renderer.
+- **Bench at three draws an instant** (`--bench --repeat 3`, load ~30, rough):
+  Floyd–Steinberg 5.16 / 5.80 / 7.71 ms → 2.61 / 3.10 / 3.65; Printing 1.12 / 1.26 / 2.51
+  → 0.42 / 0.71 / 0.98 (720p / 1080p / 4K). Drawn once, the bench is as before.
+- **The bundle**: verify.sh's plist check now reads the `project()` VERSION from
+  `CMakeLists.txt` instead of a hard-coded 0.1.0: `CFBundleVersion` 0.1.1, and
+  `StoatworksAbout.h` says v0.1.1.
+- **The demo**: shaders re-spliced; `check_port.sh` 473 frames identical.
+- **Arena presets.** verify.sh's "Arena presets" step: the compiled-in XML is what
+  `presets/arena.json` says.
+- **In Arena 7.29 on macOS**, through its REST API: the plugin loaded, all six presets
+  are listed and each recalls exactly (`arena_presets.py check`), and each was drawn
+  there as a still on a test picture (`arena_presets.py shots`, a contact sheet). None
+  was checked moving.
+
 ### Assumed, or not done
 
-- ☠️ **Never loaded into Resolume on macOS.** Everything was compiled, rendered and measured
-  offline against the real plugin class in a headless CGL context, plus an `oxbow` load.
-  How Resolume's clock arrives, whether a host leaves a PBO bound, what the read-back
-  stall costs inside a real composition: all unmeasured.
+- ☠️ **In Resolume, only driven through REST.** On macOS, v0.1.1's presets were checked
+  in Arena 7.29 (above); the repeat guard, the switch, the premultiplied read,
+  `HostGLState` and the quiet constructor are proven by the harness against what Arena
+  is known to do, not watched in Arena. The harness now models Resolume's clock
+  (milliseconds, the unit voted, three draws an instant) and a host that leaves a PBO
+  bound; whether Resolume actually leaves one bound, and what the read-back stall costs
+  inside a real composition, are unmeasured. Everything else was compiled, rendered and
+  measured offline against the real plugin class in a headless CGL context, plus an
+  `oxbow` load.
 - **The printer's constants are chosen, not measured** (above).
 - **Feed jitter and re-strobing** are not modelled.
 - **Windows: gated, not shown.** CI's MSVC build compiled first time (vcpkg GLEW); the
   release DLL passed the fleet's Arena gate 9/9 on win-lab (Arena 7.27.1, Mesa
   llvmpipe, no GPU) with all 14 controls and Opacity live (Print Speed and Tear Length
-  under Mode Printing; `plugin-bench/arena/expect/receipt.json`). Nothing about a GPU
-  or speed on Windows.
+  under Mode Printing; `plugin-bench/arena/expect/receipt.json`). That was v0.1.0.
+  Nothing about a GPU or speed on Windows. v0.1.1 on Windows: WINDOWS_PENDING.
+- **CI runs none of the new v0.1.1 checks**, only what grew inside its old ones: its
+  Physics step is still v0.1.0's list (`dither` to `alpha`, whose two keyed-clip checks
+  come along, and `negative`, which now holds nine) at 320×180. `--instant`, `--clock`,
+  `--glstate`, `--construct`, the pass under `--host-ms --repeat 3`, the `--pipe` repeat
+  step and the Arena presets step are `verify.sh` only. The workflow is unchanged.
 - **Footage judged by eye**, not measured; eight clips.
 - **Not verified at 4K**, only benchmarked there.
-- **No OpenFX port, no presets.** The user guide is `docs/USER-GUIDE.md`
-  (the website builds its page and `docs/USER-GUIDE.pdf` from it).
+- **No OpenFX port, no Preset control** (six Arena-only presets, below). The user guide
+  is `docs/USER-GUIDE.md` (the website builds its page and `docs/USER-GUIDE.pdf` from
+  it).
 - **The GPU wavefront's cost is an estimate**, not a measurement.
 - **Nothing has been through a show.**
 
@@ -449,7 +625,9 @@ the plugin, and its two halves are not equally faithful:
   and 473 frames of Static and Printing (every block count, all three dithers and fits, both
   widths, slips at 1, the ring wrapped, a tear every few frames, a resize, a head change, a
   clock that stalls, jumps and runs backwards) — the paper, the uploaded rows and every
-  uniform. All identical (2026-09-25). Mutations of printer.js it catches: Bayer's `>` as
+  uniform. All identical (2026-09-25, and again on v0.1.1's code, 2026-11-29, with
+  `refprint.cpp` stubbing `HostGLState` and defining `repeatDraw()` as false: see the
+  traps). Mutations of printer.js it catches: Bayer's `>` as
   `>=`, a stall keeping its last strike, 23 lead rows, a tear keeping the dither's error, a
   slip-hash constant, heat reset each Printing frame, history control reassociated. Not
   caught: two one-ulp reassociations (Floyd–Steinberg's tone plus error, the lateral
@@ -458,9 +636,12 @@ the plugin, and its two halves are not equally faithful:
   page's own GL calls.
 - **Gaps the page states:** its tones come from the browser's GPU, so an ulp can move a
   dither decision and the dots are not evidence of the plugin's; Printing runs on the page's
-  clock with its unit declared (no unit vote); Strobe Blocks is a dropdown of 1..8; no clip
-  with transparency (the kit premultiplies, the plugin assumes straight alpha); the browser
-  scales the canvas; no Perturb hooks, forced slip or About block; no audio path.
+  clock with its unit declared (no unit vote, so no switch, and each frame is drawn once,
+  so no repeat guard); Strobe Blocks is a dropdown of 1..8; no clip with transparency (the
+  generated clips are opaque; the kit premultiplies, as Resolume does, and from v0.1.1 so
+  does the plugin's sample pass, spliced into the page, so a soft edge would print alike);
+  the browser scales the canvas; no Perturb hooks, forced slip or About block; no audio
+  path. The Arena presets are Resolume's menu, not a control, so the page keeps its own.
 
 ---
 
@@ -481,6 +662,53 @@ the plugin, and its two halves are not equally faithful:
   starting cold at the window's top?
 - **Should Rotate turn either way**, and should Tile's copies have a gap (a cut between
   receipts)?
+
+---
+
+## Arena-native presets (v0.1.1)
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`), all Arena-only:
+Fresh Till Roll (Heat Carry 0.2, History Control 0.8, 4 blocks, no slip, no age), Flat
+Battery (Density 0.3, Heat Carry 0.7, History Control 0.1, 1 block, Slip 0.4), Wallet
+Receipt (Atkinson, Density 0.45, Age 0.85, Ivory), Live Slit-Scan (Printing, Print Speed
+0.6 ≈ 91 mm/s, Tear Length 0.6 ≈ 235 mm), Slow Ticket (Printing, Bayer, Print Speed 0.15
+≈ 7.6 mm/s, Tear Length 0.2 ≈ 53 mm, Heat Carry 0.6, History Control 0.3, 3 blocks, Slip
+0.3, Canary) and Pink Ordered Dots (Bayer, Density 0.7, Heat Carry 0.1, History Control
+1, 8 blocks, Pink). Every one sets Mode, Dither, Density, Heat Carry, History Control,
+Strobe Blocks, Slip, Age and Paper Tint; only the two Printing presets set Print Speed
+and Tear Length (which act only in Printing), so the Static ones write those two at
+their defaults. Ledger keyed `RC01`.
+
+- **There is no Preset control, so every preset is Arena-only and
+  `presets/arena.json` is written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(receipt_core … RC01)`) compiles that in, so commit both: the
+  build needs nothing but CMake. verify.sh's "Arena presets" step runs the kit's
+  `build . --check` and fails if the XML is stale; it is skipped loudly when the kit is
+  missing (`ARENA_PRESETS_KIT` overrides the path).
+- **Choices are written by option NAME** ("Printing", "Floyd-Steinberg", "Canary"),
+  looked up in `presets/arena-schema.json`'s stored values, never by position.
+- **`keep` (no preset touches them):** Width (the head, so the dot size and the
+  framing), Fit, Mix and Arena's Opacity. The About block is text and buttons: never
+  carried. Fit is kept in the Printing presets too, so in Letterbox they print one copy
+  of the frame per receipt; the user sets Tile.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the
+  control list into `presets/arena-schema.json` (15 controls, 3 choices; redo it when a
+  control changes); `check` and `shots` need Arena restarted on the new build, because
+  it reads the preset folder once, at startup.
+- **The install:** the constructor calls `installBundled` once per process, only
+  inside Arena or Avenue, so the constructor may touch the disk there (its logger,
+  `presetLog`, opens the log itself). It replaces only a preset it wrote and the user
+  hasn't edited, and never deletes one, so a renamed or dropped preset stays on users'
+  disks: keep the names stable. `STOATWORKS_ARENA_PRESETS=off` stops it.
+  `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the kit's
+  `sync.sh`: fix the master, never here.
+- Names are file names: Arena drops commas from a listed name, and the kit's `build`
+  refuses one.
+- In Arena 7.29 on macOS all six were listed, recalled exactly and drawn as stills,
+  never watched moving.
 
 ---
 

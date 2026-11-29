@@ -15,7 +15,7 @@ result looks like every till receipt you've ever tried to claim on expenses.
 *The repo's test card through the plugin at its defaults, rendered by the offline harness rather
 than captured from Resolume, over a dark background so the paper's edges show.*
 
-> **Before you rely on this:** released at **v0.1.0**, and still early days. The printer is
+> **Before you rely on this:** this is **v0.1.1**, and still early days. The printer is
 > measured rather than asserted, by a harness that drives the real plugin class and reads each
 > claim back out of the picture, at two rasters and on Apple's software renderer: on ten flat
 > greys the Bayer dither fires exactly its count of 64 dots, Floyd–Steinberg is within 0.0013 of
@@ -25,8 +25,11 @@ than captured from Resolume, over a dark background so the paper's edges show.*
 > History Control stays 9 dots and runs on 3; a strobe block over the supply's budget prints at the
 > stated sag to 10⁻⁷, and every step in density sits on a block boundary; forced slips move exactly
 > the stated rows; every dot lands on its whole-pixel cell; Printing prints the same rows at 60, 50
-> and 30 frames a second; and a resize mid-print keeps every dot. Seven faults put in on purpose
-> are shown to make those checks fail, and all 14 controls are shown to change the picture.
+> and 30 frames a second; a resize mid-print keeps every dot; and, clocked as Resolume clocks a
+> plugin (milliseconds, every moment drawn three times), the extra draws feed no paper, Printing
+> keeps to its schedule across the switch onto Resolume's clock, and the host's drawing state
+> comes back as it was. Eight faults put in on purpose are shown to make nine of those checks
+> fail, and all 14 controls are shown to change the picture.
 >
 > **The printer's constants are chosen, not measured from a real printer**: the paper's threshold
 > and saturation, how far a heater's heat reaches the paper beside it, the supply's dot budget and
@@ -35,13 +38,14 @@ than captured from Resolume, over a dark background so the paper's edges show.*
 > read-back from the GPU, about 1.2 ms a frame; **what that read-back's stall costs inside a real
 > Resolume composition hasn't been measured.**
 >
-> It has **never been loaded into Resolume on macOS**: the one host it's run in there is the
-> fleet's own test host, `oxbow`.
-> On Windows, a build of this source loads, registers and renders in Resolume Arena 7.27.1, with
+> On macOS, Resolume has only driven v0.1.1 through Arena's REST API: it loads in Arena 7.29, and
+> its six presets are listed, each recalls exactly, and each was drawn there as a still on a test
+> picture, never watched moving. The fleet's own test host, `oxbow`, has run it too.
+> On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1, with
 > every control matching what the plugin declares (the fleet's Arena gate, 9 of 9 checks), on
 > software rendering (win-lab, Mesa llvmpipe, no GPU), so that says nothing about a GPU or about
 > speed. All 14 controls, and Arena's own Opacity, were shown moving the picture there (Print Speed
-> and Tear Length with Mode set to Printing).
+> and Tear Length with Mode set to Printing). v0.1.1 on Windows: WINDOWS_PENDING.
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -142,8 +146,10 @@ the head (under 576 px) cuts off the head's ends. Changing Width starts new pape
 grey becomes dots. **Bayer**: an 8 × 8 ordered matrix, a regular crosshatch. **Floyd-Steinberg**:
 each dot's error is spread to the next dot and the three below (7, 3, 5 and 1 sixteenths), the
 firmware's usual. **Atkinson**: an eighth each to six neighbours, a quarter of the error thrown
-away, so light and dark ends go clean. The tone is the clip's Rec. 601 luma over white paper by
-its alpha, so a transparent area prints nothing.
+away, so light and dark ends go clean. The tone is the clip's Rec. 601 luma laid over white
+paper, so a transparent area prints nothing and a keyed clip's soft edges fade into the paper.
+From v0.1.1 the clip is read as premultiplied, which is how Resolume hands an effect its input;
+v0.1.0 read it as straight alpha and printed those soft edges as grey dots.
 
 **Density:** 0 to 1, default 0.5. The strobe's energy: half the paper's saturation at 0, one and
 a half times it at 1. At the default a lone dot just saturates; lower and single dots print grey,
@@ -188,6 +194,20 @@ first frame after the effect starts prints nothing: it sets the clock.
 30 + 570 × value² mm, about 121 mm at the default and 600 mm at the top. In Letterbox the frame
 sits 3 mm below the torn edge, so a long receipt is mostly blank paper; use Tile.
 
+### Printing and Resolume's clock
+
+For the first few frames the plugin runs on its own steady clock while it works out whether the
+host counts time in seconds or milliseconds, then it switches to the host's. From v0.1.1 the frame
+it switches on prints one frame's rows like any other. Before, it took the difference between the
+two clocks as elapsed time and printed a quarter of a second of paper at once: a jump of the
+receipt a few frames after the effect started (on the eighth frame: by then 122 rows had printed
+instead of 44).
+
+Resolume draws each moment more than once, for its preview, its output and its thumbnails. From
+v0.1.1 only the first draw of a moment feeds paper; the others show the same receipt. Before, in
+the first frames, while the plugin was still on its own clock, each extra draw fed paper of its
+own, so the preview and the output showed different rows.
+
 ## The Paper group
 
 **Age:** 0 to 1, default 0.15. The print fades and turns brown, the stock yellows, and near the
@@ -209,10 +229,48 @@ together.
 
 ---
 
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has six
+presets for SW Receipt. Receipt has no Preset control of its own, so all six are Arena-only:
+
+- **Fresh Till Roll**: a new printer on fresh white paper. Heat Carry 0.2 with History Control
+  0.8, so lines stay thin and the tails are short; four strobe blocks, so dark areas print near
+  black; no slips and no age.
+- **Flat Battery**: a sagging supply. One strobe block, so the whole head sags and dark footage
+  prints pale; a weak strobe (Density 0.3); heavy heat carry (0.7) with little History Control
+  (0.1), so lines thicken and trail long tails; and the roller slipping (Slip 0.4).
+- **Wallet Receipt**: an old receipt out of a wallet. Atkinson's dither, so pale greys go to
+  white and dark ones to black, faded and browned at Age 0.85, on ivory.
+- **Live Slit-Scan**: Mode Printing at Print Speed 0.6 (about 91 mm/s), tearing at Tear Length
+  0.6 (about 235 mm), Floyd–Steinberg on fresh white paper. Anything that moves smears down the
+  paper.
+- **Slow Ticket**: Mode Printing at Print Speed 0.15 (about 7.6 mm/s), tearing at Tear Length 0.2
+  (about 53 mm): short tickets out of a slow printer, Bayer dots on canary, with a warm head (Heat
+  Carry 0.6, History Control 0.3), three strobe blocks and some slip.
+- **Pink Ordered Dots**: Bayer at full History Control and eight strobe blocks, so nothing sags
+  and lines don't thicken, with little heat carry, on pink.
+
+Print Speed and Tear Length only act in Printing, so the four Static presets put them back to their
+defaults. `presets/arena.json`, in the source, has the exact names and values; the Printer, Feed
+and Paper sections above say what each value does.
+
+There's nothing to install. The first time Arena or Avenue loads Receipt, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Receipt/` (Avenue's own folders in Avenue)
+before Resolume reads that folder, so they're there on the first launch. Loaded anywhere but
+Resolume, it writes nothing. They leave **Width** (the head, so the dot size and the framing),
+**Fit**, **Mix** and Arena's own Opacity alone. That includes the two Printing presets, so in
+Letterbox they print one copy of the frame on each receipt; set Fit to **Tile** for a slit-scan of
+the whole frame. Receipt only replaces a preset it wrote and you haven't changed: edit one and
+yours stays, delete one and it stays gone. Delete the whole `SW Receipt` folder to get them all
+back, or set the environment variable `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+---
+
 ## How it works
 
 1. **Sample** (GPU). The clip to the head's dots: each dot is the exact area average of the
-   source pixels under it, as Rec. 601 luma over white paper by the clip's alpha.
+   source pixels under it, as Rec. 601 luma over white paper, the clip read as premultiplied.
 2. **Read-back.** The head's image, 576 × 324 values for a 16:9 clip on 80 mm, to the CPU.
 3. **Print** (CPU, in double precision, one dot row at a time). Dither the row to fire bits;
    shorten each warm firing heater's strobe by the History Control; sag each strobe block over
@@ -223,6 +281,12 @@ together.
 5. **Display** (GPU). Each dot is a whole number of output pixels, drawn as the paper colour
    darkened by the dye's density (optical density up to 1.3), with Age, the tint and the torn
    edge's sawtooth.
+
+From v0.1.1, when Resolume draws the same moment again (for its preview, its output or a
+thumbnail) and nothing that shapes the print has changed since the last draw, steps 1 to 4 are
+skipped and only the display runs. Age, Paper Tint and Mix only touch the display, so a change to
+them alone doesn't count. The plugin also sets its own drawing state for these passes and gives
+Resolume's back as it found it.
 
 The dither and the print are on the CPU because Floyd–Steinberg and Atkinson are serial in both
 directions (a dot depends on the dot before it and on the row above), and GLSL 4.10, which FFGL
@@ -242,12 +306,23 @@ sides, on a machine shared with other work:
 | Static, Bayer | 0.9 ms | 1.1 ms | 1.4 ms |
 | Printing | 0.4 ms | 0.4 ms | 1.1 ms |
 
+That's one draw a frame. Resolume draws each moment two or three times, and from v0.1.1 the extra
+draws only run the display. At three draws a moment (measured on a heavily loaded machine, so
+take these as rough):
+
+| | 1280 × 720 | 1920 × 1080 | 3840 × 2160 |
+| --- | --- | --- | --- |
+| Static, Floyd–Steinberg, v0.1.0 | 5.2 ms | 5.8 ms | 7.7 ms |
+| Static, Floyd–Steinberg, v0.1.1 | 2.6 ms | 3.1 ms | 3.7 ms |
+| Printing, v0.1.0 | 1.1 ms | 1.3 ms | 2.5 ms |
+| Printing, v0.1.1 | 0.4 ms | 0.7 ms | 1.0 ms |
+
 The print engine itself is about 1.2 ms a frame for error diffusion and 0.4 ms for Bayer whatever
 the output's size, because it runs at the head's resolution; in Printing it only prints the new
 rows. It runs **on the render thread**, after a read-back that waits for the GPU to finish
-everything queued before it, the host's own layers included. **That stall inside a real Resolume
-composition hasn't been measured**; on a busy composition it may cost more than these figures.
-Nothing was timed on Windows.
+everything queued before it, the host's own layers included. From v0.1.1 that happens once a
+moment, not once a draw. **That stall inside a real Resolume composition hasn't been measured**;
+on a busy composition it may cost more than these figures. Nothing was timed on Windows.
 
 ---
 
@@ -276,6 +351,22 @@ coming up from the slot, or Mode is Static.
 **The receipt is narrower than the frame, with black either side.** An 80 mm head is 576 dots at a
 whole number of pixels per dot; at 1920 px that's 1,728 px. 58 mm fills 1,920.
 
+**A keyed clip has a grey fringe round it.** From v0.1.1 it shouldn't: soft and half-transparent
+edges fade into the paper. If you still see one, it's a bug worth reporting, with the host and
+version.
+
+**In Printing the receipt jumps a few frames after the effect starts.** From v0.1.1 it shouldn't
+(see *Printing and Resolume's clock*). If you still see it, it's a bug worth reporting.
+
+**The preview and the output show different receipts.** From v0.1.1 they shouldn't. Resolume draws
+the same moment again for the preview, the output and a thumbnail, and in the first frames each of
+those used to feed paper of its own. If you still see it, it's a bug worth reporting, with the host
+and version.
+
+**Resolume stalls for a moment when you add the effect.** From v0.1.1 it shouldn't: creating the
+effect used to start a shell command, about 4 ms of work, and now takes microseconds. Inside
+Resolume the first one still writes the presets, once.
+
 **SW Receipt isn't in the effects browser.** Check the folder under Installing, and that Resolume
 was restarted.
 
@@ -287,13 +378,26 @@ macOS    ~/Library/Logs/receipt/receipt.YYYY-MM-DD.log
 Windows  %LOCALAPPDATA%\receipt\logs\receipt.YYYY-MM-DD.log
 ```
 
+From v0.1.1 the folder and the file are made when the plugin first sets up its graphics, not when
+Resolume creates it, and on macOS an apostrophe in your home folder's name no longer stops the log
+being written.
+
+Before v0.1.1, a host that left a pixel-upload buffer bound would have stopped the effect drawing
+at all, the host's blend or scissor settings changed its picture, and it handed some of Resolume's
+drawing state back changed. From v0.1.1 it sets its own state for its passes and gives Resolume's
+back as it found it.
+
 ---
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS**, and nothing has driven the controls in a host there. How
-  Resolume's clock arrives, whether it leaves a pixel buffer bound, and what the read-back costs
-  inside a busy composition are untested.
+- **In Resolume, only driven through Arena's REST API.** On macOS, v0.1.1 loads in Arena 7.29 and
+  its six presets are listed, recalled exactly and drawn as stills on a test picture; nobody has
+  watched it moving in Arena's window. The harness now clocks it the way Resolume does
+  (milliseconds, the unit worked out by the plugin, every moment drawn three times) and leaves a
+  pixel buffer bound as a host might, so the v0.1.1 fixes are proven by the harness, not in
+  Resolume. What the read-back costs inside a busy composition is untested.
+  v0.1.1 on Windows: WINDOWS_PENDING.
 - **The printer's constants are chosen, not measured**: the paper's threshold 0.35 and saturation
   1, the heat's lateral spread 0.22, the budget of 96 dots a block, the optical density 1.3, and the
   paper and dye colours.
@@ -309,7 +413,7 @@ Windows  %LOCALAPPDATA%\receipt\logs\receipt.YYYY-MM-DD.log
 - **Rotate turns the clip one way only.**
 - **On a Mac I've only run it on Apple silicon** (an M4 Max, and CI's macOS runner), although
   the macOS build contains an Intel slice.
-- **No presets, no OpenFX version.**
+- **No Preset control**: the six presets are only in Resolume's own menu. **No OpenFX version.**
 - **There's a browser demo** at [receipt-demo.stoatworks-labs.com](https://receipt-demo.stoatworks-labs.com).
   It's a port to a web page, not the plugin: the shaders run in WebGL2, and the print engine is
   rewritten in JavaScript. The page lists what it doesn't reproduce.
