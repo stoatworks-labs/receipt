@@ -9,7 +9,7 @@
 > software renderer. In Resolume on macOS it's only been driven through Arena's REST API:
 > v0.1.1 loads in Arena 7.29, and its six presets are listed, recalled exactly and drawn there
 > as stills on a test picture, never watched moving. On Windows v0.1.0 ran in Resolume Arena
-> 7.27.1 on software rendering; v0.1.1 on Windows: WINDOWS_PENDING. It's also loaded by
+> 7.27.1 on software rendering; v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. It's also loaded by
 > [oxbow](https://github.com/stoatworks-labs/oxbow), which is a real FFGL host but isn't
 > Resolume. The numbers are under [Status](#status).
 
@@ -252,7 +252,7 @@ modelled (slips are whole rows), and a dense row sags rather than being re-strob
 Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1 on
 software rendering (win-lab, no GPU), with every control as declared and all 14 moving the
 picture (the fleet's Arena gate, 9 of 9), which says nothing about a GPU or about speed.
-v0.1.1 on Windows: WINDOWS_PENDING. There's no OpenFX port, and no Preset control: the six
+v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. There's no OpenFX port, and no Preset control: the six
 presets are only in Resolume's own menu.
 
 ## Browser demo

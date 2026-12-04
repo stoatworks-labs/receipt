@@ -45,7 +45,7 @@ than captured from Resolume, over a dark background so the paper's edges show.*
 > every control matching what the plugin declares (the fleet's Arena gate, 9 of 9 checks), on
 > software rendering (win-lab, Mesa llvmpipe, no GPU), so that says nothing about a GPU or about
 > speed. All 14 controls, and Arena's own Opacity, were shown moving the picture there (Print Speed
-> and Tear Length with Mode set to Printing). v0.1.1 on Windows: WINDOWS_PENDING.
+> and Tear Length with Mode set to Printing). v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -397,7 +397,7 @@ back as it found it.
   (milliseconds, the unit worked out by the plugin, every moment drawn three times) and leaves a
   pixel buffer bound as a host might, so the v0.1.1 fixes are proven by the harness, not in
   Resolume. What the read-back costs inside a busy composition is untested.
-  v0.1.1 on Windows: WINDOWS_PENDING.
+  v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **The printer's constants are chosen, not measured**: the paper's threshold 0.35 and saturation
   1, the heat's lateral spread 0.22, the budget of 96 dots a block, the optical density 1.3, and the
   paper and dye colours.

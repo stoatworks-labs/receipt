@@ -13,7 +13,7 @@ Resolume Arena and Avenue. C++17 + GLSL 4.10, CMake, universal macOS `.bundle` (
 Windows `.dll`, which CI builds). MIT; public at `github.com/stoatworks-labs/receipt`.
 Released v0.1.0 on 2026-09-25. **v0.1.1** adds six Arena-native presets (below) and the
 fixes under "Resolume's habits, found for v0.1.1" in the traps. On macOS Resolume has only
-driven it through its REST API (the presets); v0.1.1 on Windows: WINDOWS_PENDING.
+driven it through its REST API (the presets); v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 Built 2026-09-25 in one session (tranche five, an idea Allan picked) from
 `specs/SPEC-receipt.md` with `BRIEF.md` and `BRIEF-ADDENDUM.md`: toner for a print
@@ -587,7 +587,7 @@ against a fresh universal build. Old against new is in the code commit (18d3c13)
   release DLL passed the fleet's Arena gate 9/9 on win-lab (Arena 7.27.1, Mesa
   llvmpipe, no GPU) with all 14 controls and Opacity live (Print Speed and Tear Length
   under Mode Printing; `plugin-bench/arena/expect/receipt.json`). That was v0.1.0.
-  Nothing about a GPU or speed on Windows. v0.1.1 on Windows: WINDOWS_PENDING.
+  Nothing about a GPU or speed on Windows. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **CI runs none of the new v0.1.1 checks**, only what grew inside its old ones: its
   Physics step is still v0.1.0's list (`dither` to `alpha`, whose two keyed-clip checks
   come along, and `negative`, which now holds nine) at 320×180. `--instant`, `--clock`,
