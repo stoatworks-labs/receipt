@@ -42,15 +42,15 @@ Resolume's bundled demo media.*
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/receipt/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/receipt/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`receipt-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/receipt/releases/download/v0.1.0/receipt-0.1.0-macos-universal.dmg) | 212 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`receipt-macos-universal.zip`](https://github.com/stoatworks-labs/receipt/releases/latest/download/receipt-macos-universal.zip) | 176 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`receipt-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/receipt/releases/download/v0.1.1/receipt-0.1.1-macos-universal.dmg) | 260 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`receipt-macos-universal.zip`](https://github.com/stoatworks-labs/receipt/releases/latest/download/receipt-macos-universal.zip) | 215 KB |
 
 </details>
 
@@ -59,8 +59,8 @@ Resolume's bundled demo media.*
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`receipt-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/receipt/releases/download/v0.1.0/receipt-0.1.0-windows-x86_64-setup.exe) | 221 KB |
-| x64 · .zip archive | [`receipt-windows-x86_64.zip`](https://github.com/stoatworks-labs/receipt/releases/latest/download/receipt-windows-x86_64.zip) | 113 KB |
+| x64 · .exe installer | [`receipt-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/receipt/releases/download/v0.1.1/receipt-0.1.1-windows-x86_64-setup.exe) | 268 KB |
+| x64 · .zip archive | [`receipt-windows-x86_64.zip`](https://github.com/stoatworks-labs/receipt/releases/latest/download/receipt-windows-x86_64.zip) | 140 KB |
 
 </details>
 
